@@ -42,6 +42,8 @@ def client(workspace: Path):
         media_dir=workspace / "media",
         state_dir=workspace / "state",
         frontend_dir=workspace / "frontend",
+        files_root=workspace,
+        desktop_control=False,  # tests never touch the real mouse
     )
     app.dependency_overrides[get_settings] = lambda: settings
     board.commands.clear()
@@ -53,7 +55,11 @@ def test_stage_and_config(client: TestClient):
     assert client.get("/stage.html").headers["cache-control"] == "no-store"
     assert client.get("/config").json() == {
         "name": "Jarvis",
-        "orbs": [{"title": "Notes", "kind": "notes"}, {"title": "Props", "kind": "media"}],
+        "orbs": [
+            {"title": "Notes", "kind": "notes"},
+            {"title": "Props", "kind": "media"},
+            {"title": "Ficheiros", "kind": "files"},
+        ],
     }
 
 
@@ -119,3 +125,98 @@ def test_board_sends_at_most_8_commands_per_poll(client: TestClient):
         client.post("/cmd", json={"a": "add_card", "title": str(i)})
     assert len(client.post("/state", content=b"{}").json()) == 8
     assert len(client.post("/state", content=b"{}").json()) == 2
+
+
+# ---------------------------------------------------------------- file explorer
+
+
+def test_fs_list(client: TestClient, workspace: Path):
+    (workspace / ".secret").write_text("x")
+    listing = client.get("/fs/list", params={"path": str(workspace)}).json()
+    names = [e["name"] for e in listing["entries"]]
+    assert names[:4] == ["frontend", "media", "notes", "state"]  # folders first
+    assert "outside.md" in names and ".secret" not in names
+    assert listing["hidden"] == 1
+    md = next(e for e in listing["entries"] if e["name"] == "outside.md")
+    assert (md["kind"], md["dir"], md["size"]) == ("markdown", False, 6)
+
+    shown = client.get("/fs/list", params={"path": str(workspace), "hidden": True}).json()
+    assert ".secret" in [e["name"] for e in shown["entries"]]
+
+
+def test_fs_read(client: TestClient, workspace: Path):
+    (workspace / "blob.bin").write_bytes(b"\x00\x01\x02")
+    text = client.get("/fs/text", params={"path": str(workspace / "notes/Welcome.md")})
+    assert text.text == "hello" and text.headers["x-truncated"] == "0"
+    assert client.get("/fs/text", params={"path": str(workspace / "blob.bin")}).status_code == 415
+    raw = client.get("/fs/raw", params={"path": str(workspace / "media/misc/logo.png")})
+    assert raw.status_code == 200 and raw.headers["content-type"] == "image/png"
+    stat = client.get("/fs/stat", params={"path": str(workspace / "notes")}).json()
+    assert stat["dir"] and stat["kind"] == "dir"
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "../", "/nope/x.md"])
+def test_fs_jail(client: TestClient, workspace: Path, path: str):
+    status = client.get("/fs/list", params={"path": path}).status_code
+    assert status in (403, 404)
+
+
+def test_fs_open_uses_the_system(client: TestClient, workspace: Path, monkeypatch):
+    opened = []
+    monkeypatch.setattr("assistant.files.open_with_system", opened.append)
+    target = workspace / "outside.md"
+    assert client.post("/fs/open", json={"path": str(target)}).status_code == 204
+    assert opened == [target]
+    # a cross-site form post (text/plain) is not accepted
+    assert (
+        client.post(
+            "/fs/open", content=b'{"path":"/"}', headers={"content-type": "text/plain"}
+        ).status_code
+        == 422
+    )
+
+
+def test_board_open(client: TestClient, workspace: Path):
+    assert (
+        client.post("/cmd", json={"a": "open", "path": str(workspace / "notes")}).status_code == 204
+    )
+    assert client.post("/cmd", json={"a": "open", "path": "/etc"}).status_code == 403
+    assert client.post("/state", content=b"{}").json() == [
+        {"a": "open", "path": str(workspace / "notes")}
+    ]
+
+
+# ---------------------------------------------------------------- desktop control
+
+
+def test_desktop_off(client: TestClient):
+    assert client.get("/desktop").json()["available"] is False
+    assert (
+        client.post("/desktop", json={"events": [{"t": "click", "b": "left"}]}).status_code == 501
+    )
+
+
+def test_desktop_events_become_helper_lines(client: TestClient, monkeypatch):
+    sent: list[list[str]] = []
+    monkeypatch.setattr("assistant.desktop.unavailable_reason", lambda settings: "")
+    monkeypatch.setattr("assistant.desktop._send", sent.append)
+    events = [
+        {"t": "move", "x": 0.5, "y": 0.25},
+        {"t": "click", "b": "right"},
+        {"t": "wheel", "dy": -240},
+        {"t": "keys", "keys": "Ctrl+Shift+Left"},
+        {"t": "type", "text": "olá"},
+    ]
+    assert client.post("/desktop", json={"events": events}).status_code == 204
+    assert sent == [["m 0.50000 0.25000", "d R", "u R", "w -240", "k 17 16 37e", "t b2zDoQ=="]]
+    assert {"title": "Computador", "kind": "desktop"} in client.get("/config").json()["orbs"]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [{"t": "move", "x": 1.5, "y": 0}, {"t": "keys", "keys": "ctrl+nope"}, {"t": "rm"}],
+)
+def test_desktop_rejects_bad_events(client: TestClient, monkeypatch, event: dict):
+    monkeypatch.setattr("assistant.desktop.unavailable_reason", lambda settings: "")
+    monkeypatch.setattr("assistant.desktop._send", lambda lines: None)
+    assert client.post("/desktop", json={"events": [event]}).status_code in (400, 422)

@@ -23,6 +23,8 @@ Testes: `uv run pytest` · Lint: `uv run ruff check src tests` · API: http://12
 | `notes.py` | `GET /tree`, `GET /note`: pastas de notas markdown |
 | `media.py` | `GET /props`, `GET /media/...`: imagens e modelos 3D |
 | `board.py` | `POST /cmd` (pôr coisas no ecrã), `POST/GET /state` (heartbeat da UI) |
+| `desktop.py` + `desktop_helper.cs` | `GET/POST /desktop`: mexe no rato e no teclado reais do Windows |
+| `files.py` | `GET /fs/places\|list\|stat\|text\|raw`, `POST /fs/open`: o explorador, todo o computador |
 | `paths.py` | `safe_join`: impede ler ficheiros fora das pastas configuradas |
 
 ## Exemplos
@@ -37,10 +39,34 @@ curl -X POST localhost:8794/cmd -H 'Content-Type: application/json' \
 
 # ver o que está no ecrã
 curl localhost:8794/state
+
+# o assistente abre uma pasta ou ficheiro no ecrã (caminhos Windows também servem)
+curl -X POST localhost:8794/cmd -H 'Content-Type: application/json' \
+     -d '{"a":"open","path":"C:\\Users\\eu\\Downloads"}'
 ```
+
+O explorador vê tudo debaixo de `files_root` (por omissão `/`, o computador
+inteiro). Para o limitar, por exemplo à tua pasta pessoal:
+`"files_root": "/home/eu"` no `config.json`. O servidor só escuta em
+`127.0.0.1`, por isso não o exponhas na rede: quem chegar a ele lê os teus ficheiros.
 
 Para adicionar uma funcionalidade: cria `src/assistant/<nome>.py` com um
 `router = APIRouter()` e junta-o em `main.py` com `app.include_router(...)`.
 
 > `pyproject.toml` limita `opentelemetry<1.46`: o fastapi 0.165 dá erro em
 > todos os pedidos com a 1.46.
+
+## Controlo do computador
+
+`desktop.py` arranca uma vez o `powershell.exe`, que compila o
+`desktop_helper.cs` e fica a ler comandos (mover, clicar, scroll, teclas,
+escrever texto). Funciona no WSL e no Windows e não precisa de instalar nada.
+O assistente também o pode usar:
+
+```bash
+curl -X POST localhost:8794/desktop -H 'Content-Type: application/json' \
+     -d '{"events":[{"t":"keys","keys":"win+r"},{"t":"type","text":"notepad\n"}]}'
+```
+
+Para desligar: `"desktop_control": false` no `config.json`. O Windows não deixa
+controlar janelas de administrador (UAC) a partir de um programa normal.

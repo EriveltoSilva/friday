@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from assistant.config import Settings, get_settings
+from assistant.files import resolve
 from assistant.media import find_media
 
 router = APIRouter(tags=["board"])
@@ -22,7 +23,7 @@ router = APIRouter(tags=["board"])
 # The allowlist: the only things anyone may ask the board to do.
 Action = Literal[
     "add_img", "add_card", "clear", "reset", "hand", "give", "yank",
-    "hover", "scroll_note", "widget", "explode", "assemble", "present",
+    "hover", "scroll_note", "widget", "explode", "assemble", "present", "open",
 ]  # fmt: skip
 MEDIA_ACTIONS = {"add_img", "hand", "give", "present"}
 
@@ -40,6 +41,7 @@ class Command(BaseModel):
 
     a: Action
     src: str | None = None
+    path: str | None = None  # "open": a folder or file anywhere on the computer
 
 
 @router.post("/cmd", status_code=204)
@@ -49,6 +51,10 @@ def post_command(cmd: Command, settings: Annotated[Settings, Depends(get_setting
         if relative is None:
             raise HTTPException(400, f"{cmd.src!r} is not in the media folder")
         cmd.src = f"/media/{relative}"
+    if cmd.a == "open":
+        if not cmd.path:
+            raise HTTPException(400, "open needs a path")
+        cmd.path = str(resolve(settings.files_root, cmd.path))
     commands.append(cmd.model_dump(exclude_none=True))
 
 

@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     state_dir: Path = Path("data/state")
     # A non-idle state older than this is shown as idle (its writer probably died).
     state_timeout_s: float = 600
+    # The file explorer can browse, read and open anything under this folder.
+    # "/" = the whole computer (on WSL, Windows drives are under /mnt/c...).
+    files_root: Path = Path("/")
+    # Let the hands drive the real mouse and keyboard (Windows / WSL only).
+    desktop_control: bool = True
     # Folder containing stage.html (the hand-tracked UI from barehands).
     frontend_dir: Path = Path("../barehands")
 

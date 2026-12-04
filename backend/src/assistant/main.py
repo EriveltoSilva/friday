@@ -9,7 +9,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
-from assistant import board, media, notes, presence
+from assistant import board, desktop, files, media, notes, presence
 from assistant.config import Settings, get_settings
 
 app = FastAPI(title="Assistant")
@@ -17,6 +17,8 @@ app.include_router(presence.router)
 app.include_router(notes.router)
 app.include_router(media.router)
 app.include_router(board.router)
+app.include_router(files.router)
+app.include_router(desktop.router)
 
 
 @app.get("/", include_in_schema=False)
@@ -37,10 +39,14 @@ def stage(settings: Annotated[Settings, Depends(get_settings)]) -> FileResponse:
 def get_config(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
     """What stage.html builds the ring and its orbs from.
 
-    Orb i is notes folder i (GET /tree?orb=i); the media orb comes last.
+    Orb i is notes folder i (GET /tree?orb=i); then the media orb, the
+    file explorer (GET /fs/...) and, where it works, desktop control.
     """
     orbs = [{"title": n.title, "kind": "notes"} for n in settings.notes]
     orbs.append({"title": "Props", "kind": "media"})
+    orbs.append({"title": "Ficheiros", "kind": "files"})
+    if not desktop.unavailable_reason(settings):
+        orbs.append({"title": "Computador", "kind": "desktop"})
     return {"name": settings.name, "orbs": orbs}
 
 
