@@ -1,5 +1,6 @@
 # The backend's database, for development: docker compose up -d
 # (port 5433: 5432 is often taken by another project's Postgres).
+# Databases: jarvis (the app) and jarvis_test (the tests, made on a fresh volume).
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -11,6 +12,7 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - jarvis-db:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jarvis"]
       interval: 2s

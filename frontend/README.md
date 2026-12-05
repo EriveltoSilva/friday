@@ -15,7 +15,7 @@ npm run dev        # http://localhost:3000
 ```
 
 O frontend fala com o backend só através de `/api/*`, que o Next encaminha para `BACKEND_URL` (por
-omissão `http://127.0.0.1:8000`, igual ao `port` do `backend/config.json`).
+omissão `http://127.0.0.1:8000`, onde o backend serve a API em `/api/v1`).
 
 ## Ecrãs
 

@@ -1,0 +1,220 @@
+# CLAUDE.md
+
+Architectural directives for the BAIO backend: FastAPI + SQLAlchemy 2.0 (async) + PostgreSQL.
+What BAIO is and where it is going: `../Docs/PRD.md`; what is done: `../Docs/ROADMAP.md`.
+
+Keep it simple: plain FastAPI (APIRouter, Depends, pydantic-settings), no DI containers,
+plugin registries or event buses. Add structure only when a concrete need appears.
+
+## Stack
+
+- Python 3.12+, managed with `uv` (`pyproject.toml` + `uv.lock`; no requirements.txt)
+- FastAPI, pydantic v2 DTOs, pydantic-settings
+- SQLAlchemy 2.0 **async** API, PostgreSQL through **psycopg 3** (the same
+  `postgresql+psycopg://` URL is used async by the app and sync by Alembic)
+- Alembic for migrations, applied automatically at start-up
+- argon2 passwords, JWT (HS256) sessions; SSO with Entra ID comes later
+- Models: Gemini (text and Gemini Live voice) and DeepSeek (cheap, for development)
+
+## Commands (from `backend/`)
+
+```bash
+docker compose up -d          # PostgreSQL on 127.0.0.1:5433 (databases jarvis and jarvis_test)
+uv sync                       # install
+uv run task dev               # API with auto-reload on 127.0.0.1:8000; migrates on start
+open http://127.0.0.1:8000/api/v1/docs
+
+uv run alembic revision --autogenerate -m "description"
+uv run alembic upgrade head   # also done at start-up
+uv run alembic check          # do the models match the migrations?
+
+uv run task format            # ruff format + fix
+uv run task check             # format-check, lint, tests with coverage: the CI gate
+```
+
+## Architecture
+
+```
+backend/
+├── alembic/                 migrations (env.py imports core/database/models_registry)
+├── src/
+│   ├── main.py              app composition: routers, exception handlers, lifespan
+│   ├── core/                shared infrastructure
+│   │   ├── config.py        Settings (config.json, .env, BAIO_*); SettingsDep
+│   │   ├── database/        Base, mixins, async engine, get_db/DbSession, migrate(),
+│   │   │                    models_registry.py, seeds.py
+│   │   ├── exceptions/      AppException and subclasses; handlers.py
+│   │   ├── security.py      passwords, JWT, CurrentUser
+│   │   └── filesystem.py    safe_join, resolve, find_places (paths on this computer)
+│   ├── auth/                signup, login, me, password            /auth/*
+│   ├── identity/            users and roles (models, repository)    (no routes yet)
+│   ├── chats/               conversations and messages, streaming   /chats/*
+│   ├── projects/            conversations grouped, with instructions /projects/*
+│   ├── agents/              the agent: providers, prompts, context, runtime (no DB yet)
+│   ├── voice/               Gemini Live tokens                      /voice/*
+│   └── stage/               the desktop stage and this PC: presence, board, notes,
+│                            media, file explorer, mouse/keyboard    /config, /fs/*, ...
+└── tests/                   mirrors src/ (tests/<module>/test_*.py)
+```
+
+Every router is mounted under `settings.api_prefix` (`/api/v1`); `/health` is the only
+route outside it. The web app (Next) and the desktop app (Vite/Electron) proxy their own
+`/api/*` to `<backend>/api/v1/*`, so browsers never call the backend cross-origin.
+
+### Domain modules (`src/<domain>/`)
+
+| File | Responsibility |
+|---|---|
+| `models.py` | SQLAlchemy ORM models |
+| `schemas.py` | Pydantic v2 DTOs (request/response) |
+| `services.py` | Business logic; never touches the HTTP layer |
+| `repositories.py` | Queries and ORM interactions |
+| `routes.py` | HTTP layer: thin, delegates to the service |
+| `enums.py` | Domain enums (when needed) |
+| `README.md` | Only for modules others depend on: their public surface |
+
+A module only has the files it needs (`agents/` has no models yet; `identity/` no routes).
+
+**Cross-domain imports:** a module may import another's `models`, `repositories`,
+`schemas` and `enums`; **never** its `services` or `routes`. Shared logic goes to `core/`.
+
+### `agents/` — the agent
+
+Not a CRUD domain: it is the brain the channels (text, voice, later routines and the
+desktop) share.
+
+| File | What |
+|---|---|
+| `providers/` | one module per model provider (`stream`, `complete`); which one answers |
+| `prompts.py` | the persona and the prompts of small jobs (titles, summaries) |
+| `context.py` | pure functions that build what the model sees from a conversation |
+| `runtime.py` | `stream_answer`, `complete`, `make_title`, `summarize`, `model_error` |
+
+It never imports a domain's services; domains call it. The tool loop, skills, memory
+extraction and per-run limits (PRD) grow here as `tools/`, `skills/`, `memory.py`.
+
+## Key patterns
+
+### Services as DI classes
+
+```python
+class ChatService:
+    def __init__(self, db: AsyncSession, settings: Settings):
+        self.db = db
+        self.settings = settings
+        self.chats = ChatRepository(db)
+
+def get_chat_service(db: DbSession, settings: SettingsDep) -> ChatService:
+    return ChatService(db, settings)
+```
+
+The provider function lives at the bottom of `services.py`. Routes take it as
+`Service = Annotated[ChatService, Depends(get_chat_service)]`.
+
+Modules without a database (`stage/`) use plain functions in their services.
+
+### Settings
+
+Routes and services get settings through `SettingsDep` (never a module-level global),
+so tests swap them with `app.dependency_overrides[get_settings]`. Code outside a request
+(background tasks, start-up) calls `get_settings()` or receives settings as an argument.
+
+### Routes ↔ services contract
+
+- Routes pass request DTOs to services; services return response DTOs
+  (`EntityResponse.model_validate(orm)`), never ORM instances.
+- Routes never read ORM attributes. HTTP-only concerns (SSE framing, headers,
+  `FileResponse`, background tasks) stay in the route.
+- Services raise `core.exceptions` (`BadRequestException` 400, `UnauthenticatedException`
+  401, `UnauthorizedException` 403, `NotFoundException` 404, `ConflictException` 409,
+  `UnsupportedMediaTypeException` 415, `NotConfiguredException` 501, `UpstreamException`
+  502), **never** `HTTPException`. They all render as `{"detail": "..."}`, FastAPI's own
+  shape, which the clients read.
+
+### Responses
+
+Endpoints return the resource or a plain list (`ChatResponse`, `list[ChatResponse]`):
+that is the contract the web and desktop apps already use. When a list needs paging,
+add `limit`/`offset` query params in a `<Entity>Query`, and a page wrapper then, not before.
+
+### Streaming
+
+`POST /chats/{id}/messages` answers in server-sent events. The service saves the question,
+then returns an async iterator of event dicts; the route frames them (`data: ...\n\n`)
+with `Cache-Control: no-transform` so proxies don't buffer. Anything written after the
+response started uses its own session (`get_sessionmaker()()`), never the request's.
+
+### Models
+
+- Inherit `UUIDPrimaryKeyMixin, TimestampMixin, Base`.
+- Table names: `tbl_<plural_snake>`; foreign keys `<entity>_id` → `tbl_<entities>.id`.
+- `DateTime` columns are timezone-aware (`Base.type_annotation_map`).
+
+### DTO naming
+
+| Kind | Pattern | Example |
+|---|---|---|
+| Create | `Create<Entity>Request` | `CreateChatRequest` |
+| Partial update | `Patch<Entity>Request` | `PatchChatRequest` |
+| Action | `<Action><Entity>Request` | `SendMessageRequest`, `ChangePasswordRequest` |
+| Response | `<Entity>Response` | `ChatResponse` |
+| List item | `<Entity>Summary` | `PlaceSummary` |
+| Query params | `<Entity>Query` | `ChatQuery` |
+
+Never `*DTO`, `*Model`, `*VO`, `*Data`. Response schemas built from ORM declare
+`model_config = ConfigDict(from_attributes=True)`.
+
+## Testing
+
+- `uv run task test` runs pytest (pytest-asyncio, one event loop for the session) with
+  coverage; it fails under 95%.
+- API tests call the real app with `httpx.AsyncClient` + `ASGITransport` (base URL
+  `http://test/api/v1`). Fixtures in `tests/conftest.py`: `client`, `settings` (database
+  tests), `stage_settings` + `workspace` (stage tests), `agent` (the fake model), `signup()`.
+- Database tests use a **real PostgreSQL** (`jarvis_test`, or `BAIO_TEST_DATABASE_URL`),
+  migrated once and emptied (`TRUNCATE tbl_users CASCADE`) before each test; without it
+  they are skipped. Real commits, because the streaming answer and the background
+  summary use sessions of their own.
+- The model is always fake: monkeypatch `src.agents.runtime.stream_answer` / `complete`
+  (the `agent` fixture). Call module functions through the module (`runtime.complete(...)`,
+  `desktop_services.unavailable_reason(...)`) so monkeypatching reaches them.
+- Coverage counts greenlet concurrency (SQLAlchemy's async bridge). Don't pad coverage:
+  truly unreachable lines get `# pragma: no cover` with the reason.
+- CI (`.github/workflows/backend.yml`) runs `task check` against a Postgres service.
+
+## Adding a new domain
+
+1. `src/<domain>/` with the files it needs (`__init__.py`, `models.py`, `schemas.py`,
+   `repositories.py`, `services.py`, `routes.py`).
+2. Models inherit the mixins; register them in `core/database/models_registry.py`.
+3. Service class + `get_<domain>_service` at the bottom of `services.py`.
+4. Add the router to the list in `main.py` (mounted under `/api/v1`).
+5. `uv run alembic revision --autogenerate -m "add_<domain>"`, read it, then `alembic check`.
+6. Tests in `tests/<domain>/`.
+7. Tick the item in `../Docs/ROADMAP.md`.
+
+## File size rule
+
+When a file passes **500 lines**, split it by feature inside the module:
+`services/<feature>_services.py`, `routes/<feature>_routes.py`, `models/<entity>.py`
+(see `stage/services/`).
+
+## Hard rules
+
+1. **Routes never access ORM attributes.** All shaping happens in the service.
+2. **Services never raise `HTTPException`.** Use `core.exceptions`.
+3. **No cross-domain imports of `services` or `routes`.**
+   Future `agents/tools/*` import domain services **lazily, inside the handler**, never at
+   module level: the runtime imports the tools, and a service that reaches the runtime
+   would close an import cycle that only shows when that service is imported first.
+   `tests/test_app.py::test_no_import_cycles` imports each entry module in a fresh
+   interpreter to catch exactly this; add new entry modules to it.
+4. **Every new model is registered** in `core/database/models_registry.py`.
+5. **Response schemas from ORM** declare `ConfigDict(from_attributes=True)`.
+6. **Tables** use the `tbl_` prefix, plural snake case.
+7. **DTO names** follow the table above.
+8. **Files stay under 500 lines.**
+9. **The API keys stay on the server.** Clients get short-lived tokens (voice) or
+   nothing; a key never appears in a response, a log or the frontend.
+
+After any implementation, update `../Docs/ROADMAP.md` and tick what was done.

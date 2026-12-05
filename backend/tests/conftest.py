@@ -1,0 +1,160 @@
+"""Shared fixtures.
+
+API tests call the real app through httpx + ASGITransport. Those that need the
+database use a real PostgreSQL (the jarvis_test database of docker compose, or
+BAIO_TEST_DATABASE_URL), migrated once and emptied before each test; without it
+they are skipped. The model is always fake (`agent`).
+"""
+
+import json
+import os
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import create_engine, text
+
+from src.agents import runtime
+from src.core import database
+from src.core.config import Settings, get_settings
+from src.main import app
+
+TEST_DB = os.environ.get(
+    "BAIO_TEST_DATABASE_URL", "postgresql+psycopg://jarvis:jarvis@127.0.0.1:5433/jarvis_test"
+)
+API = "http://test/api/v1"
+
+
+def _clear_caches() -> None:
+    get_settings.cache_clear()
+    database.get_engine.cache_clear()
+    database.get_sessionmaker.cache_clear()
+
+
+@pytest.fixture(scope="session")
+async def migrated_db() -> AsyncIterator[None]:
+    try:
+        create_engine(TEST_DB).connect().close()
+    except Exception:
+        pytest.skip("sem PostgreSQL de teste (docker compose up -d)")
+    os.environ["BAIO_DATABASE_URL"] = TEST_DB
+    _clear_caches()
+    database.migrate()
+    yield
+    await database.get_engine().dispose()
+    del os.environ["BAIO_DATABASE_URL"]
+    _clear_caches()
+
+
+@pytest.fixture
+async def settings(migrated_db) -> AsyncIterator[Settings]:
+    """Settings for a test with the database, which starts empty."""
+    async with database.get_sessionmaker()() as db:
+        await db.execute(text("TRUNCATE tbl_users CASCADE"))
+        await db.commit()
+    s = Settings(
+        database_url=TEST_DB,
+        chat_provider="gemini",
+        gemini_api_key=SecretStr("fake"),
+        deepseek_api_key=None,
+        jwt_secret=SecretStr("test-secret-test-secret-test-secret"),
+        allow_signup=True,
+        signup_domains=[],
+        chat_fold_after=4,
+        chat_keep_recent=2,
+    )
+    app.dependency_overrides[get_settings] = lambda: s
+    yield s
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=API) as c:
+        yield c
+
+
+@pytest.fixture
+def agent(monkeypatch) -> dict:
+    """The fake model: records what it was asked, answers in two pieces."""
+    calls: dict = {"stream": [], "complete": []}
+
+    async def stream_answer(settings, system, history, info):
+        calls["stream"].append({"system": system, "history": history})
+        info["sources"] = [{"title": "Exemplo", "url": "https://example.com"}]
+        info["tokens"] = 42
+        yield "Olá, "
+        yield "**Ana**."
+
+    async def complete(settings, prompt):
+        calls["complete"].append(prompt)
+        return "Resumo dos factos" if "resumo" in prompt else "«Saudação inicial»"
+
+    monkeypatch.setattr(runtime, "stream_answer", stream_answer)
+    monkeypatch.setattr(runtime, "complete", complete)
+    return calls
+
+
+async def signup(client: httpx.AsyncClient, username="ana", email="ana@empresa.ao") -> dict:
+    """A new account; returns the headers that act as it."""
+    r = await client.post(
+        "/auth/signup",
+        json={
+            "username": username,
+            "email": email,
+            "full_name": "Ana Silva",
+            "password": "segredo123",
+        },
+    )
+    assert r.status_code == 201, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def sse_events(body: str) -> list[dict]:
+    return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    """A small computer: notes, media, a state folder and a file outside them."""
+    notes = tmp_path / "notes"
+    (notes / "Guide").mkdir(parents=True)
+    (notes / "Guide" / "Gestures.md").write_text("# Gestures")
+    (notes / "Welcome.md").write_text("hello")
+    (notes / "CLAUDE.md").write_text("agent config")
+    (notes / ".hidden").mkdir()
+    (notes / ".hidden" / "secret.md").write_text("no")
+
+    media = tmp_path / "media"
+    (media / "misc").mkdir(parents=True)
+    (media / "misc" / "logo.png").write_bytes(b"\x89PNG")
+    (media / "misc" / "notes.txt").write_text("not media")
+    (media / "models").mkdir()
+    (media / "models" / "README.md").write_text("drop .glb here")
+
+    (tmp_path / "state").mkdir()
+    (tmp_path / "outside.md").write_text("secret")
+    return tmp_path
+
+
+@pytest.fixture
+def stage_settings(workspace: Path) -> Iterator[Settings]:
+    from src.core.config import NotesFolder
+    from src.stage.services import board_services
+
+    s = Settings(
+        name="Jarvis",
+        notes=[NotesFolder(title="Notes", path=workspace / "notes")],
+        media_dir=workspace / "media",
+        state_dir=workspace / "state",
+        files_root=workspace,
+        desktop_control=False,  # tests never touch the real mouse
+        gemini_api_key=None,  # nor the real Gemini key in backend/.env
+        persona_file=workspace / "notes" / "CLAUDE.md",
+    )
+    app.dependency_overrides[get_settings] = lambda: s
+    board_services.commands.clear()
+    yield s
+    app.dependency_overrides.clear()

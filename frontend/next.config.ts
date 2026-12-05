@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 // The FastAPI backend (../backend). The browser only talks to /api/* on
 // this origin; Next proxies it, so there is no CORS to configure.
-// Must match "port" in backend/config.json (or set BACKEND_URL).
+// The backend serves its API under /api/v1 (port 8000 by default; or set BACKEND_URL).
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {
@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
     },
   },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${BACKEND_URL}/:path*` }];
+    return [{ source: "/api/:path*", destination: `${BACKEND_URL}/api/v1/:path*` }];
   },
 };
 

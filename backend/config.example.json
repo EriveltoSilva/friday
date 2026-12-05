@@ -1,10 +1,8 @@
 {
   "name": "Jarvis",
-  "port": 8794,
   "notes": [
-    { "title": "Notes", "path": "../barehands/sample-notes" }
+    { "title": "Notes", "path": "../zexemplos/barehands/sample-notes" }
   ],
-  "media_dir": "../barehands/media",
-  "state_dir": "data/state",
-  "frontend_dir": "../barehands"
+  "media_dir": "../zexemplos/barehands/media",
+  "state_dir": "data/state"
 }

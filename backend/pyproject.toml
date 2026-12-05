@@ -1,7 +1,7 @@
 [project]
-name = "assistant"
+name = "baio-backend"
 version = "0.1.0"
-description = "Personal assistant backend."
+description = "BAIO: the API, agent and worker of Banco BAI's internal assistant."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,19 +13,21 @@ dependencies = [
     "pydantic-settings>=2.6",
     "pyjwt>=2.15.1",
     "python-dotenv>=1.2.4",
-    "sqlalchemy>=2.1.10",
+    "sqlalchemy[asyncio]>=2.1.10",
 ]
-
-[project.scripts]
-assistant = "assistant.main:run"
 
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "pytest-asyncio>=1.0",
+    "pytest-cov>=6.0",
     "ruff>=0.8",
+    "taskipy>=1.14",
 ]
 
 [tool.uv]
+# An application, not a library: nothing to build or install, `src` is the import root.
+package = false
 # fastapi 0.165 telemetry calls opentelemetry's old get_logger() signature,
 # which 1.46 changed (TypeError on every request). Lift once fastapi catches up.
 constraint-dependencies = [
@@ -34,16 +36,36 @@ constraint-dependencies = [
     "opentelemetry-exporter-otlp-proto-http<1.46",
 ]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+[tool.taskipy.tasks]
+dev = "fastapi dev src/main.py --port 8000"
+start = "fastapi run src/main.py --host 127.0.0.1 --port 8000"
+migrate = "alembic upgrade head"
+format = "ruff format src tests alembic && ruff check --fix src tests alembic"
+format-check = "ruff format --check src tests alembic"
+lint = "ruff check src tests alembic"
+test = "pytest --cov=src --cov-report=term-missing"
+check = "task format-check && task lint && task test"
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/assistant"]
+[tool.fastapi]
+entrypoint = "src.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+asyncio_mode = "auto"
+# one event loop for the whole run: the database pool's connections belong to it
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+[tool.coverage.run]
+source = ["src"]
+# without greenlet, lines run on the far side of SQLAlchemy's async bridge go uncounted
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+fail_under = 95
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:"]
 
 [tool.ruff]
 line-length = 100
@@ -52,5 +74,6 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
-[tool.fastapi]
-entrypoint = "assistant.main:app"
+[tool.ruff.lint.isort]
+# the alembic/ folder (migrations) would otherwise pass for our own package
+known-third-party = ["alembic"]

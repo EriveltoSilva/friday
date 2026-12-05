@@ -65,7 +65,7 @@ function serveApp() {
   protocol.handle("app", async (req) => {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/")) {
-      const target = BACKEND + url.pathname.slice(4) + url.search;
+      const target = BACKEND + "/api/v1" + url.pathname.slice(4) + url.search;
       const body = ["GET", "HEAD"].includes(req.method) ? undefined : await req.arrayBuffer();
       return net.fetch(target, { method: req.method, headers: req.headers, body });
     }

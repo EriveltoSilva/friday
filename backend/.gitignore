@@ -13,3 +13,8 @@ wheels/
 config.json
 .env
 data/
+
+# Tests
+.coverage
+.pytest_cache/
+.ruff_cache/

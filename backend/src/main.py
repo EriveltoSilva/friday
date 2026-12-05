@@ -1,0 +1,70 @@
+"""The BAIO API: the gateway the web app, the desktop app and voice talk to.
+
+Run (from backend/): `docker compose up -d`, then `uv run task dev`.
+Docs: http://127.0.0.1:8000/api/v1/docs
+"""
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from src.auth.routes import router as auth_router
+from src.chats.routes import router as chats_router
+from src.core.config import get_settings
+from src.core.database import migrate
+from src.core.database.seeds import ensure_admin
+from src.core.exceptions.handlers import register_exception_handlers
+from src.projects.routes import router as projects_router
+from src.stage.routes import desktop_router, files_router
+from src.stage.routes import router as stage_router
+from src.voice.routes import router as voice_router
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s [%(name)s] %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(migrate)
+    await ensure_admin(settings)
+    yield
+
+
+settings = get_settings()
+app = FastAPI(
+    title=settings.name,
+    description="Assistente virtual interno do Banco BAI (Docs/PRD.md).",
+    version="0.1.0",
+    openapi_url=f"{settings.api_prefix}/openapi.json",
+    docs_url=f"{settings.api_prefix}/docs",
+    lifespan=lifespan,
+)
+register_exception_handlers(app)
+if settings.cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+for router in [
+    auth_router,
+    chats_router,
+    projects_router,
+    voice_router,
+    stage_router,
+    files_router,
+    desktop_router,
+]:
+    app.include_router(router, prefix=settings.api_prefix)
+
+
+@app.get("/health", tags=["health"])
+async def health() -> dict:
+    return {"status": "ok"}

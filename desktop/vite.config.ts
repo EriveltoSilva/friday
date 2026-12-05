@@ -15,7 +15,7 @@ export default defineConfig({
     host: "127.0.0.1", // WSL forwards it: the Windows side reaches it at localhost too
     port: 5173,
     strictPort: true,
-    proxy: { "/api": { target: BACKEND_URL, rewrite: (p) => p.replace(/^\/api/, "") } },
+    proxy: { "/api": { target: BACKEND_URL, rewrite: (p) => p.replace(/^\/api/, "/api/v1") } },
   },
   build: { outDir: "dist", emptyOutDir: true, target: "esnext" },
 });
