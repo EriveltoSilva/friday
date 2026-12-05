@@ -43,7 +43,7 @@ import {
   syncScene,
 } from "./api";
 import { Camera } from "./camera";
-import { DesktopControl } from "./desktop";
+import { DesktopControl, OneEuro } from "./desktop";
 import {
   binaryView,
   btn,
@@ -74,9 +74,9 @@ import { type RingCanvas, RING_SIZE, createRingCanvas, drawRing } from "./ring";
 import type { BrowserRow, Cursor, Item, ItemDef, ItemType, Point } from "./types";
 import { VoiceSignal } from "./voice";
 
-const MEDIAPIPE_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-const HAND_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+// served from public/mediapipe/ (scripts/vendor-mediapipe.sh): works offline, no CDN to break
+const MEDIAPIPE_WASM = "/mediapipe/wasm";
+const HAND_MODEL = "/mediapipe/hand_landmarker.task";
 
 const TAP_MS = 350; // a pinch released faster than this...
 const TAP_TRAVEL = 24; // ...and moving less than this (px) is a tap
@@ -153,6 +153,8 @@ export class StageEngine {
   private lastPushT = 0;
   private pushInFlight = false;
   private presenceTimer = 0;
+  private frameErr = 0;
+  private lastRestoreT = 0;
   private stopped = false;
 
   constructor(private readonly opts: StageEngineOptions) {
@@ -1046,6 +1048,18 @@ export class StageEngine {
 
   private frame = (now: number) => {
     if (this.stopped) return;
+    // the next frame is booked FIRST: one bad frame (a removed element, a NaN)
+    // must not freeze the stage for good, as it did in holo-gestures
+    this.schedule();
+    try {
+      this.frameBody(now);
+    } catch (err) {
+      if (!this.frameErr) console.warn("stage: frame error", err);
+      this.frameErr++;
+    }
+  };
+
+  private frameBody(now: number): void {
     const dt = Math.min((now - this.lastFrameT) / 1000, 0.05);
     this.lastFrameT = now;
 
@@ -1053,13 +1067,14 @@ export class StageEngine {
     if (this.landmarker && video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
       this.lastVideoTime = video.currentTime;
       const result = this.landmarker.detectForVideo(video, now);
+      const hands = this.pickHands(result.landmarks, result.handedness);
       const seen = new Set<number>();
-      if (this.desktop && result.landmarks.length !== 1) this.desktop.release();
-      if (this.desktop && !result.landmarks.length) this.desktop.reset();
-      result.landmarks.forEach((lms, i) => {
-        seen.add(i);
-        this.processHand(i, lms, now, result.landmarks.length);
-      });
+      if (this.desktop && hands.length !== 1) this.desktop.release();
+      if (this.desktop && !hands.length) this.desktop.reset();
+      for (const [id, lms] of hands) {
+        seen.add(id);
+        this.processHand(id, lms, now, hands.length);
+      }
       for (const [id, c] of [...this.cursors]) if (!seen.has(id) && !c.mouse) this.dropCursor(id);
       if (!this.desktop) this.detectClap(now);
       this.detectModeToggle(now);
@@ -1081,8 +1096,7 @@ export class StageEngine {
     this.voice.tick(dt);
     this.renderRings();
     this.pushScene(now);
-    this.schedule();
-  };
+  }
 
   /**
    * Next frame. requestAnimationFrame stops when the page is hidden, but in
@@ -1276,6 +1290,9 @@ export class StageEngine {
         x: innerWidth / 2,
         y: innerHeight / 2,
         history: [],
+        seen: 0,
+        palm: { x: innerWidth / 2, y: innerHeight / 2 },
+        peaceN: 0,
         pinched: false,
         pinchT: 0,
         lastPinchT: 0,
@@ -1326,6 +1343,71 @@ export class StageEngine {
     return null;
   }
 
+  // ---------------------------------------------------------------- which hand is which
+
+  /**
+   * What MediaPipe saw -> the real hands, each with the SAME id as last
+   * frame. Lessons from holo-gestures, all learned on real cameras:
+   *   - tiny "hands" (under 2.5% of the frame) are a face, a lamp, the shirt;
+   *   - MediaPipe often reports ONE hand twice: two palms closer than ~1.35
+   *     hand sizes are the same hand (but two hands tracked for a while are
+   *     allowed close: that's a clap); a second, much smaller and less sure
+   *     hand beside a real one is background;
+   *   - the order of the hands changes between frames, so ids come from
+   *     position: each known hand takes the detection nearest its palm.
+   *     Positional ids swapped the hands, and a held window jumped across.
+   */
+  private pickHands(
+    landmarks: Landmark[][],
+    handedness: { score: number }[][] | undefined,
+  ): [number, Landmark[]][] {
+    const span = (l: Landmark[]) => Math.hypot(l[0].x - l[9].x, l[0].y - l[9].y);
+    const mid = (l: Landmark[]) => ({ x: (l[0].x + l[9].x) / 2, y: (l[0].y + l[9].y) / 2 });
+    let found = landmarks
+      .map((lms, i) => ({ lms, score: handedness?.[i]?.[0]?.score ?? 1 }))
+      .filter((d) => span(d.lms) >= 0.025)
+      .slice(0, 2);
+
+    const known = [...this.cursors.entries()].filter(([, c]) => !c.mouse);
+    if (found.length === 2) {
+      const [a, b] = found;
+      const twoLive = known.length === 2 && known.every(([, c]) => c.seen > 4);
+      const big = Math.max(span(a.lms), span(b.lms));
+      const d = Math.hypot(mid(a.lms).x - mid(b.lms).x, mid(a.lms).y - mid(b.lms).y);
+      if (d < big * (twoLive ? 0.5 : 1.35)) found = [a.score >= b.score ? a : b];
+      else {
+        const [large, small] = span(a.lms) >= span(b.lms) ? [a, b] : [b, a];
+        if (span(small.lms) < span(large.lms) * 0.55 && small.score < 0.9) found = [large];
+      }
+    }
+
+    const out: [number, Landmark[]][] = [];
+    const left = found.map((d) => d.lms);
+    const palmOf = (l: Landmark[]) => this.toScreen(mid(l));
+    for (const [id, c] of known.sort((p, q) => q[1].seen - p[1].seen)) {
+      let best = -1;
+      let bestD = 260;
+      left.forEach((l, k) => {
+        const p = palmOf(l);
+        const d = Math.hypot(p.x - c.palm.x, p.y - c.palm.y);
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      });
+      if (best >= 0) out.push([id, left.splice(best, 1)[0]]);
+    }
+    for (const l of left) {
+      const free = [0, 1].find((id) => !out.some(([o]) => o === id) && !this.cursors.has(id));
+      const spare = free ?? [0, 1].find((id) => !out.some(([o]) => o === id));
+      if (spare !== undefined) {
+        if (free === undefined) this.dropCursor(spare); // a stale hand's slot, reused fresh
+        out.push([spare, l]);
+      }
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------- one hand
 
   private processHand(id: number, lms: Landmark[], now: number, handCount: number): void {
@@ -1334,9 +1416,14 @@ export class StageEngine {
     cur.handUp = h.handUp;
     cur.wrist = h.wrist;
     cur.mcp = h.mcp;
-    // follow the pinch point, smoothed (45% per frame) to remove jitter
-    cur.x += (h.pinchPoint.x - cur.x) * 0.45;
-    cur.y += (h.pinchPoint.y - cur.y) * 0.45;
+    cur.seen++;
+    cur.palm = this.toScreen({ x: (lms[0].x + lms[9].x) / 2, y: (lms[0].y + lms[9].y) / 2 });
+    // follow the pinch point through a One Euro filter (pixels): steady when
+    // the hand rests, wired to it when it moves fast (values from holo-gestures)
+    cur.fx ??= new OneEuro(1.3, 0.009, 2.5);
+    cur.fy ??= new OneEuro(1.3, 0.009, 2.5);
+    cur.x = cur.fx.filter(h.pinchPoint.x, now);
+    cur.y = cur.fy.filter(h.pinchPoint.y, now);
     cur.history.push({ x: cur.x, y: cur.y, t: now });
     if (cur.history.length > 10) cur.history.shift();
     cur.el.style.left = `${cur.x}px`;
@@ -1357,6 +1444,7 @@ export class StageEngine {
       if (cur.softOpen) cur.lastSoftT = now;
     }
 
+    this.detectPeace(id, cur, h, now);
     this.updateExplodeScrub(id, cur);
     this.updateClaw(id, cur, h, now);
     this.detectSwipe(cur, now);
@@ -1430,6 +1518,19 @@ export class StageEngine {
       const it = this.heldBy(id);
       if (it) this.endGrab(it, id, cur);
       cur.scrub = null;
+    }
+  }
+
+  /** ✌ held still ~8 frames: everything back to the start (like R). */
+  private detectPeace(id: number, cur: Cursor, h: HandReading, now: number): void {
+    const [index, middle, ring, pinky] = h.fingers;
+    const peace = index && middle && !ring && !pinky && h.ratio > 0.5 && !cur.pinched && !this.heldBy(id);
+    cur.peaceN = peace && handSpeed(cur.history) < 400 ? cur.peaceN + 1 : 0;
+    if (cur.peaceN === 8 && now - this.lastRestoreT > 2500) {
+      this.lastRestoreT = now;
+      this.endPresent();
+      void this.loadTrees().then(() => this.spawnStage());
+      this.toast("✌ tudo reposto", 1500);
     }
   }
 
@@ -1620,7 +1721,7 @@ export class StageEngine {
       const a = this.cursors.get(held.grabbedBy[0])!;
       const b = this.cursors.get(held.grabbedBy[1])!;
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      held.scale = clamp(held.stretch.s0 * (d / held.stretch.d0), 0.12, 12);
+      held.scale = clamp(held.stretch.s0 * (Math.max(1, d) / held.stretch.d0), 0.12, 12);
       held.stretchT = now;
       held.x = (a.x + b.x) / 2;
       held.y = (a.y + b.y) / 2;
@@ -1703,7 +1804,8 @@ export class StageEngine {
       // two hands = scale
       const a = this.cursors.get(it.grabbedBy[0])!;
       const b = this.cursors.get(it.grabbedBy[1])!;
-      it.stretch = { d0: Math.hypot(a.x - b.x, a.y - b.y), s0: it.scale };
+      // floored: a duplicate hand on top of its twin gives d0 = 0, and 0/0 = NaN parks the item in a corner
+      it.stretch = { d0: Math.max(40, Math.hypot(a.x - b.x, a.y - b.y)), s0: it.scale };
       it.mode = "stretch";
     }
   }

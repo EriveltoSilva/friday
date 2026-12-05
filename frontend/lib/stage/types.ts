@@ -1,6 +1,7 @@
 /** Shared types for the stage engine. */
 
 import type { FsEntry, FsListing } from "./api";
+import type { OneEuro } from "./desktop";
 import type { ExplorerParts } from "./explorer";
 
 export interface Point {
@@ -140,6 +141,11 @@ export interface Cursor {
   x: number;
   y: number;
   history: { x: number; y: number; t: number }[];
+  fx?: OneEuro; // smooth the hand's x / y: steady when still, no lag when fast
+  fy?: OneEuro;
+  seen: number; // frames this hand has been tracked
+  palm: Point; // palm centre on screen: finds the same hand next frame
+  peaceN: number; // frames the ✌ has been held
   pinched: boolean;
   pinchT: number;
   lastPinchT: number;

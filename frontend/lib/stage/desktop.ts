@@ -28,7 +28,7 @@ const V_HOLD_MS = 600;
  * jitter when aiming at a small button), light smoothing when it moves
  * fast (no lag when crossing the screen). Casiez et al., CHI 2012.
  */
-class OneEuro {
+export class OneEuro {
   private value: number | null = null;
   private speed = 0;
   private t = 0;
@@ -36,6 +36,7 @@ class OneEuro {
   constructor(
     private minCutoff = 1.0,
     private beta = 8,
+    private dCutoff = 1, // how fast the speed estimate follows: higher = less lag on slow moves
   ) {}
 
   filter(v: number, tMs: number): number {
@@ -47,7 +48,7 @@ class OneEuro {
     const dt = Math.max((tMs - this.t) / 1000, 1e-3);
     this.t = tMs;
     const alpha = (cutoff: number) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
-    this.speed += alpha(1) * ((v - this.value) / dt - this.speed);
+    this.speed += alpha(this.dCutoff) * ((v - this.value) / dt - this.speed);
     this.value += alpha(this.minCutoff + this.beta * Math.abs(this.speed)) * (v - this.value);
     return this.value;
   }

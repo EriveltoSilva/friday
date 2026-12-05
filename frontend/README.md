@@ -74,6 +74,7 @@ Se o assistente se ouvir a si próprio pelas colunas, usa auscultadores.
 | mão aberta a varrer → / ← sobre o explorador | voltar / avançar |
 | mão aberta a varrer ↑ / ↓ sobre uma janela | página seguinte / anterior |
 | duas mãos | escalar · segurar parado ~1s = rodar 3D · palmas = anel ao centro |
+| ✌ parado (~¼ s) | repor tudo: o palco volta ao início (como a tecla R) |
 
 ## Modo computador (a mão controla o Windows)
 
@@ -99,3 +100,19 @@ jeito para testar sem câmara.
 
 Teclas: **F** explorador · **⌫** voltar · **PgUp/PgDn** página · **R** recarrega ·
 **C** troca de câmara · **D** debug dos gestos.
+
+## Tracking das mãos
+
+O MediaPipe (o motor JS, o wasm e o modelo das mãos) está guardado em `public/mediapipe/`. Assim o
+palco funciona sem internet e nenhum ad-blocker o consegue bloquear. Depois de atualizar
+`@mediapipe/tasks-vision`, corre `scripts/vendor-mediapipe.sh` para os ficheiros wasm voltarem a ser
+da mesma versão do pacote.
+
+Por cima do MediaPipe, `pickHands` no `engine.ts` aplica três filtros, aprendidos no holo-gestures:
+- uma "mão" com menos de 2,5% da imagem é ruído (uma cara ou um candeeiro) e é ignorada;
+- duas palmas sobrepostas são a mesma mão vista duas vezes;
+- cada mão fica com o mesmo id em todos os frames, escolhido pela posição. Assim as mãos não trocam
+  quando o MediaPipe muda a ordem em que as devolve.
+
+O cursor passa por um filtro One Euro: fica estável com a mão parada e acompanha sem atraso quando
+a mão se mexe depressa. Se um frame der erro, o ciclo continua, não congela.
