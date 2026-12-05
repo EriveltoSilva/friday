@@ -82,6 +82,7 @@ export class LiveVoice {
   private endReady = false; // ...and the goodbye has been said
   private lastActivity = 0;
   private ticker = 0;
+  private pending: string | null = null; // a request made before the session was open
   private captions = { user: "", assistant: "" };
   private turnOpen = { user: false, assistant: false };
 
@@ -106,8 +107,26 @@ export class LiveVoice {
     }
   }
 
+  /**
+   * Ask something in text, as if it had been said (e.g. "summarize this"
+   * when a card is squeezed). `caption` is what the captions show for it.
+   * Works while connecting too: it goes out as soon as the session opens.
+   */
+  ask(text: string, caption: string): void {
+    const now = performance.now();
+    this.lastActivity = now;
+    this.heardT = now;
+    this.waiting = true;
+    this.turnOpen.user = false;
+    this.caption("user", caption);
+    this.endTurn("user");
+    if (this.session) this.session.sendRealtimeInput({ text });
+    else this.pending = text;
+  }
+
   stop(reason?: string): void {
     this.stopping = true;
+    this.pending = null;
     this.generation++;
     window.clearInterval(this.ticker);
     this.session?.close();
@@ -147,11 +166,16 @@ export class LiveVoice {
         onclose: (e) => gen === this.generation && this.onClose(e.reason),
       },
     });
+    if (this.pending) {
+      this.session.sendRealtimeInput({ text: this.pending });
+      this.pending = null;
+    }
   }
 
   /** The server closed the connection: carry on in a new one, unless we meant it. */
   private onClose(reason: string): void {
     if (this.stopping) return;
+    console.warn("live: connection closed", reason);
     if (!this.handle) return this.stop(reason || "a ligação fechou");
     void this.reconnect();
   }

@@ -75,6 +75,7 @@
 
 .stage .card p {
   margin: 0;
+  white-space: pre-line; /* the assistant's cards list one point per line */
   font-size: 17px;
   line-height: 1.45;
   color: #dcf5ee;

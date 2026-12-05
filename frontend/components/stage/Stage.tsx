@@ -14,9 +14,9 @@ import "./stage.css";
 const HINT =
   "toca no ANEL = orbs · orb FICHEIROS = explorador · TOCA = abrir/botão · pinça e arrasta na lista = scroll " +
   "(solta a meio = inércia) · pinça na barra = mover · MÃO ABERTA a varrer → = voltar, ← = avançar, ↑↓ = página · " +
-  "duas mãos = escalar · segura ~1s = rodar 3D · PALMAS = anel ao centro · ✌ parado = repor tudo · " +
+  "duas mãos = escalar · segura ~1s = rodar 3D · PALMAS = anel ao centro · ✌ parado = repor tudo · ESPREMER um cartão = resumo falado · " +
   "duas mãos abertas paradas ~1s = MODO COMPUTADOR (a mão vira o rato do Windows) · " +
-  "V ou orb VOZ = conversar com o assistente · rato também funciona · V voz / S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug";
+  "V ou orb VOZ = conversar com o assistente · rato também funciona · V voz / Z resumir / S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug";
 
 interface Toast {
   id: number;

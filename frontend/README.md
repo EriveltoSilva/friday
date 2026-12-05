@@ -56,7 +56,7 @@ interromper a resposta a meio. O anel mostra quando o assistente está a ouvir, 
 ou a falar, e as legendas aparecem em baixo.
 
 O assistente pode abrir pastas e ficheiros, ler ficheiros, mostrar cartões, carregar em
-teclas, escrever texto e ligar o modo computador. Para terminar, também podes dizer
+teclas, escrever texto e ligar o modo computador. Espremer um cartão, uma nota ou um ficheiro entre as mãos, ou carregar em **Z**, pede-lhe o resumo; se a conversa estiver desligada, liga-se sozinha. Para terminar, também podes dizer
 "é tudo, obrigado". A conversa fecha sozinha ao fim de 2 minutos de silêncio.
 
 A ligação ao Gemini cai a cada ~10 minutos. Quando isso acontece, o browser liga-se
@@ -74,6 +74,7 @@ Se o assistente se ouvir a si próprio pelas colunas, usa auscultadores.
 | mão aberta a varrer → / ← sobre o explorador | voltar / avançar |
 | mão aberta a varrer ↑ / ↓ sobre uma janela | página seguinte / anterior |
 | duas mãos | escalar · segurar parado ~1s = rodar 3D · palmas = anel ao centro |
+| espremer um cartão, nota ou explorador entre as duas mãos (para menos de metade) | o assistente diz o resumo e mostra-o num cartão (tecla **Z** faz o mesmo ao item da frente) |
 | ✌ parado (~¼ s) | repor tudo: o palco volta ao início (como a tecla R) |
 
 ## Modo computador (a mão controla o Windows)

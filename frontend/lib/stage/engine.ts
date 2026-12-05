@@ -251,6 +251,11 @@ export class StageEngine {
       void this.toggleDesktop();
     } else if (key === "v") {
       this.toggleVoice();
+    } else if (key === "z") {
+      // the keyboard's squeeze: summarize what is in front
+      const it = this.items.find((k) => k.id === this.lastTouchedId && k.el.isConnected) ?? ex;
+      if (it) void this.summarize(it);
+      else this.toast("nada à frente para resumir", 1500);
     } else if (key === "f") {
       this.toggleExplorer();
     } else if (ex && (key === "backspace" || (e.altKey && key === "arrowleft"))) {
@@ -894,7 +899,8 @@ export class StageEngine {
 
   // ---------------------------------------------------------------- the assistant's verbs
 
-  private findItem(title?: string): Item | undefined {
+  /** By title; with `fallback`, otherwise the held / last touched / newest item. */
+  private findItem(title?: string, fallback = true): Item | undefined {
     if (title) {
       const t = title.toLowerCase();
       const hit = this.items.find(
@@ -902,6 +908,7 @@ export class StageEngine {
       );
       if (hit) return hit;
     }
+    if (!fallback) return undefined;
     return (
       this.items.find((i) => i.grabbedBy.length) ??
       this.items.find((i) => i.id === this.lastTouchedId) ??
@@ -1008,7 +1015,8 @@ export class StageEngine {
 
   /** Show-and-tell: find or stage the thing, fly it centre stage, dim the rest. */
   private async presentCommand(c: BoardCommand): Promise<void> {
-    let t = c.title ? this.findItem(c.title) : undefined;
+    // a title nothing on the board has = a new card, not whatever was touched last
+    let t = c.title ? this.findItem(c.title, false) : undefined;
     if (!t && c.src) t = this.makeMedia(c.src, c.title, c.mode, c.lift);
     else if (!t && c.title) t = this.makeCard({ title: c.title, body: c.body ?? "", file: c.file ?? "" });
     if (!t) return;
@@ -1146,9 +1154,16 @@ export class StageEngine {
         const text = res.data.text.slice(0, 20000);
         return { text, truncated: res.data.truncated || res.data.text.length > text.length };
       }
-      case "show_card":
-        this.applyCommands([{ a: "present", title: arg("title"), body: arg("body") }]);
+      case "show_card": {
+        // always a new card: an older one with a similar title is not this answer
+        const card = this.makeCard({ title: arg("title"), body: arg("body"), file: "" });
+        card.x = innerWidth * 0.5;
+        card.y = innerHeight * 0.44;
+        card.el.style.opacity = "0.05";
+        this.items.push(card);
+        this.present(card);
         return "mostrado";
+      }
       case "clear_screen":
         this.applyCommands([{ a: "clear" }]);
         this.summonRing();
@@ -1722,6 +1737,8 @@ export class StageEngine {
       const b = this.cursors.get(held.grabbedBy[1])!;
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       held.scale = clamp(held.stretch.s0 * (Math.max(1, d) / held.stretch.d0), 0.12, 12);
+      // SQUEEZE: crushed to under ~half its size between both hands = "give me the gist"
+      if (canSummarize(held) && held.scale < held.stretch.s0 * 0.55) return this.squeeze(held);
       held.stretchT = now;
       held.x = (a.x + b.x) / 2;
       held.y = (a.y + b.y) / 2;
@@ -1808,6 +1825,58 @@ export class StageEngine {
       it.stretch = { d0: Math.max(40, Math.hypot(a.x - b.x, a.y - b.y)), s0: it.scale };
       it.mode = "stretch";
     }
+  }
+
+  /** A squeezed item lets go, springs back to size, and gets summarized. */
+  private squeeze(it: Item): void {
+    it.scale = it.stretch?.s0 ?? 1;
+    it.stretch = null;
+    it.mode = "move";
+    it.grabbedBy = [];
+    it.el.classList.remove("grabbed");
+    it.anim = { k: "hover", t: 0 };
+    void this.summarize(it);
+  }
+
+  /** The text behind an item, for the assistant to summarize. */
+  private async itemText(it: Item): Promise<{ title: string; text: string } | { error: string }> {
+    const nav = it.nav;
+    if (nav && !nav.cur.dir) {
+      const res = await fetchText(nav.cur.path);
+      return res.ok ? { title: nav.cur.name, text: res.data.text } : { error: `${nav.cur.name}: ${res.detail}` };
+    }
+    if (nav) {
+      const names = (nav.listing?.entries ?? []).map((e) => (e.dir ? `${e.name}/` : e.name));
+      return { title: nav.cur.name || nav.cur.path, text: `Pasta ${nav.cur.path}, contém:\n${names.join("\n")}` };
+    }
+    const title = it.def.title || "isto";
+    if (it.def.file) {
+      const text = await fetchNote(it.def.file);
+      if (text) return { title, text };
+    }
+    const text = it.body?.innerText || [it.def.title, it.def.body].filter(Boolean).join("\n");
+    return text.trim() ? { title, text } : { error: "não há texto para resumir" };
+  }
+
+  /** Squeeze (or key Z): the assistant gives the gist, out loud and on a card. */
+  private async summarize(it: Item): Promise<void> {
+    if (!canSummarize(it)) return this.toast("só cartões, notas e ficheiros de texto se resumem", 1800);
+    if (!this.config.orbs.some((o) => o.kind === "voice")) {
+      return this.toast("resumo indisponível: falta a GEMINI_API_KEY no backend/.env", 3000);
+    }
+    const got = await this.itemText(it);
+    if ("error" in got) return this.toast(got.error, 2500);
+    this.toast(`✊ a resumir: ${got.title}`, 1500);
+    const prompt =
+      `O utilizador espremeu "${got.title}" entre as mãos: quer o essencial. ` +
+      "Diz o resumo em 2 ou 3 frases curtas e mostra-o com show_card " +
+      "(título curto, corpo com 3 tópicos de uma linha). Não leias o texto em voz alta. " +
+      `Conteúdo:\n${got.text.slice(0, 20000)}`;
+    if (this.live.status === "off") {
+      if (!this.findRing()) this.summonRing();
+      void this.live.start();
+    }
+    this.live.ask(prompt, `✊ resume: ${got.title}`);
   }
 
   private endGrab(it: Item, id: number, cur: Cursor): void {
@@ -2169,6 +2238,11 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /** Windows you read and scroll: notes, folder trees, file explorers. */
+/** Things with text behind them (not images, 3D models or the ring). */
+function canSummarize(it: Item): boolean {
+  return it.type === "card" || it.type === "panel" || it.type === "explorer";
+}
+
 function isPane(it: Item): boolean {
   return it.type === "panel" || it.type === "browser" || it.type === "explorer";
 }
