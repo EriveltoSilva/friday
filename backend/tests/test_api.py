@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from pathlib import Path
@@ -69,6 +70,16 @@ def test_presence(client: TestClient, workspace: Path):
     state = workspace / "state" / "state"
     state.write_text("thinking\n")
     assert client.get("/presence").json()["state"] == "thinking"
+
+    # a fresh waveform means speaking, even if the state file says otherwise
+    wave = workspace / "state" / "wave.json"
+    wave.write_text(json.dumps({"ts": time.time(), "samples": [0.1, 0.5]}))
+    assert client.get("/presence").json() == {
+        "state": "speaking",
+        "mood": "green",
+        "wave": [0.1, 0.5],
+    }
+    wave.unlink()
 
     old = time.time() - 3600  # a writer that died an hour ago
     os.utime(state, (old, old))

@@ -59,10 +59,12 @@ def read_presence(state_dir: Path, timeout_s: float) -> Presence:
     if mood and now - float(mood.get("ts", 0)) < MOOD_FRESH_S:
         presence.mood = mood.get("mood", "green")
 
-    if presence.state == "speaking":
-        wave = _read_json(state_dir / "wave.json")
-        if wave and now - float(wave.get("ts", 0)) < WAVE_FRESH_S:
-            presence.wave = wave.get("samples", [])[:64]
+    # A fresh waveform IS speech, whatever the state file says: a stray
+    # writer can stomp the state mid-sentence, the audio can't lie.
+    wave = _read_json(state_dir / "wave.json")
+    if wave and now - float(wave.get("ts", 0)) < WAVE_FRESH_S and wave.get("samples"):
+        presence.state = "speaking"
+        presence.wave = wave["samples"][:64]
 
     return presence
 
