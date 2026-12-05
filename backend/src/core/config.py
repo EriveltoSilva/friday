@@ -70,9 +70,20 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-flash"  # or deepseek-v4-pro
     deepseek_url: str = "https://api.deepseek.com"
     # How much of a conversation the model gets per answer.
+    # Limits of one run of the agent (one answer, tools included).
+    agent_max_steps: int = 8  # model calls: each round of tool calls is one more
+    agent_max_seconds: float = 180
+    agent_max_tokens: int = 200_000
     chat_context_chars: int = 60_000  # recent messages sent with each question
     chat_fold_after: int = 40  # more unsummarised messages than this: fold the old ones
     chat_keep_recent: int = 20  # ...keeping this many as they are
+
+    # ---------------------------------------------------------------- memory
+    # Facts about each user, extracted after every answer (Docs/PRD.md, "Memória").
+    memory_enabled: bool = True
+    memory_context_chars: int = 2_000  # facts sent with each question
+    # Gemini embeddings (768 dimensions); without GEMINI_API_KEY, memory falls back to text search.
+    embedding_model: str = "gemini-embedding-001"
 
     # ---------------------------------------------------------------- voice (Gemini Live)
     voice_model: str = "gemini-4-live"

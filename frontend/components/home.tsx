@@ -29,7 +29,9 @@ function greeting(name: string): string {
 }
 
 export function Home() {
-  const { session, reloadChats, touchChat } = useApp();
+  const { session, reloadChats, touchChat, models, model } = useApp();
+  // a chat keeps null (the default) unless another model was chosen
+  const chosen = models.find((m) => m.id === model && !m.default)?.id ?? null;
   const router = useRouter();
   const spoken = useRef<string | null>(null); // the conversation the voice is saved in
 
@@ -62,7 +64,7 @@ export function Home() {
     setBusy(true);
     setError("");
     try {
-      const chat = await post<Chat>("/chats", {});
+      const chat = await post<Chat>("/chats", { model: chosen });
       sessionStorage.setItem(PENDING + chat.id, question);
       void reloadChats();
       router.push(`/chat/${chat.id}`);

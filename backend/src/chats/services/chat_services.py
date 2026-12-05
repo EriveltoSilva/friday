@@ -1,0 +1,203 @@
+"""Conversations: list, create, change, delete, their messages and models, voice turns,
+and stopping the agent."""
+
+import logging
+import uuid
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.agents import runs, runtime
+from src.agents.enums import RunStatus
+from src.agents.providers import MODELS, has_key, model_name, provider_of
+from src.agents.repositories import RunRepository
+from src.agents.runtime import DEFAULT_TITLE
+from src.chats.enums import MessageRole
+from src.chats.models import Chat, Message
+from src.chats.repositories import ChatRepository
+from src.chats.schemas import (
+    ChatModelResponse,
+    ChatQuery,
+    ChatResponse,
+    CreateChatRequest,
+    MessageResponse,
+    PatchChatRequest,
+    PendingConfirmation,
+    SaveVoiceTurnRequest,
+    VoiceTurnResponse,
+)
+from src.core.config import Settings, SettingsDep
+from src.core.database import DbSession, get_sessionmaker, utcnow
+from src.core.exceptions import BadRequestException, ConflictException, NotFoundException
+from src.identity.models import User
+from src.projects.repositories import ProjectRepository
+
+log = logging.getLogger(__name__)
+
+
+class ChatService:
+    def __init__(self, db: AsyncSession, settings: Settings):
+        self.db = db
+        self.settings = settings
+        self.chats = ChatRepository(db)
+        self.projects = ProjectRepository(db)
+
+    async def own(self, user: User, chat_id: uuid.UUID) -> Chat:
+        chat = await self.chats.get_owned(chat_id, user.id)
+        if not chat:
+            raise NotFoundException("conversa não encontrada")
+        return chat
+
+    async def _check_project(self, user: User, project_id: uuid.UUID) -> None:
+        if not await self.projects.get_owned(project_id, user.id):
+            raise NotFoundException("projeto não encontrado")
+
+    def _check_model(self, model: str) -> None:
+        if not any(m[0] == model for m in MODELS):
+            raise BadRequestException(f"modelo desconhecido: {model}")
+        if not has_key(self.settings, provider_of(self.settings, model)):
+            raise BadRequestException(f"o modelo {model} não está disponível neste servidor")
+
+    # ---------------------------------------------------------------- conversations
+
+    async def list_chats(self, user: User, query: ChatQuery) -> list[ChatResponse]:
+        chats = await self.chats.list_for_user(user.id, query.project_id)
+        return [ChatResponse.model_validate(c) for c in chats]
+
+    async def create_chat(self, user: User, body: CreateChatRequest) -> ChatResponse:
+        if body.project_id:
+            await self._check_project(user, body.project_id)
+        if body.model:
+            self._check_model(body.model)
+        title = (body.title or DEFAULT_TITLE).strip() or DEFAULT_TITLE
+        chat = Chat(user_id=user.id, title=title, project_id=body.project_id, model=body.model)
+        self.chats.add(chat)
+        await self.db.commit()
+        return ChatResponse.model_validate(chat)
+
+    async def get_chat(self, user: User, chat_id: uuid.UUID) -> ChatResponse:
+        chat = ChatResponse.model_validate(await self.own(user, chat_id))
+        for run in await RunRepository(self.db).unfinished(chat_id):
+            pending = (run.state or {}).get("pending")
+            if run.status == RunStatus.WAITING and pending:
+                chat.pending = PendingConfirmation(
+                    tool_call_id=pending["tool_call_id"],
+                    name=pending["call"]["name"],
+                    label=pending["label"],
+                    text=run.state.get("text", ""),
+                )
+        return chat
+
+    async def patch_chat(
+        self, user: User, chat_id: uuid.UUID, body: PatchChatRequest
+    ) -> ChatResponse:
+        chat = await self.own(user, chat_id)
+        if body.title is not None:
+            chat.title = body.title.strip() or chat.title
+        if body.pinned is not None:
+            chat.pinned = body.pinned
+        if "project_id" in body.model_fields_set:
+            if body.project_id:
+                await self._check_project(user, body.project_id)
+            chat.project_id = body.project_id
+        if "model" in body.model_fields_set:
+            if body.model:
+                self._check_model(body.model)
+            chat.model = body.model
+        await self.db.commit()
+        return ChatResponse.model_validate(chat)
+
+    async def delete_chat(self, user: User, chat_id: uuid.UUID) -> None:
+        await self.chats.delete(await self.own(user, chat_id))
+        await self.db.commit()
+
+    async def list_messages(self, user: User, chat_id: uuid.UUID) -> list[MessageResponse]:
+        chat = await self.own(user, chat_id)
+        return [MessageResponse.model_validate(m) for m in await self.chats.messages(chat.id)]
+
+    def list_models(self) -> list[ChatModelResponse]:
+        default = model_name(self.settings)
+        models = [
+            ChatModelResponse(
+                id=i,
+                name=n,
+                description=d,
+                available=has_key(self.settings, p),
+                default=i == default,
+            )
+            for i, n, d, p in MODELS
+        ]
+        if not any(m.default for m in models):
+            models.insert(
+                0,
+                ChatModelResponse(
+                    id=default, name=default, description="", available=True, default=True
+                ),
+            )
+        return sorted(models, key=lambda m: (not m.default, not m.available))
+
+    async def cancel(self, user: User, chat_id: uuid.UUID) -> None:
+        """Stop the agent in this conversation (what it wrote so far is kept)."""
+        await self.own(user, chat_id)
+        await runs.request_cancel(chat_id)
+
+    # ---------------------------------------------------------------- voice turns
+
+    async def save_voice_turn(
+        self, user: User, chat_id: uuid.UUID, body: SaveVoiceTurnRequest
+    ) -> VoiceTurnResponse:
+        """A turn of a voice conversation, as the browser heard it: saved like typed messages."""
+        chat = await self.own(user, chat_id)
+        seq = await self.chats.count_messages(chat.id)
+        said, answer = body.user.strip(), body.assistant.strip()
+        saved = []
+        if said:
+            saved.append(
+                Message(chat_id=chat.id, seq=seq, role=MessageRole.USER, content=said, voice=True)
+            )
+        saved.append(
+            Message(
+                chat_id=chat.id,
+                seq=seq + len(saved),
+                role=MessageRole.ASSISTANT,
+                content=answer,
+                voice=True,
+                model=self.settings.voice_model,
+            )
+        )
+        self.db.add_all(saved)
+        if seq == 0 and chat.title == DEFAULT_TITLE:
+            chat.title = await runtime.make_title(self.settings, said or answer, answer)
+        chat.updated_at = utcnow()
+        try:
+            await self.db.commit()
+        except IntegrityError as e:
+            raise ConflictException("a conversa mudou entretanto; tenta outra vez") from e
+        return VoiceTurnResponse(
+            messages=[MessageResponse.model_validate(m) for m in saved], title=chat.title
+        )
+
+
+async def fold_old_messages(chat_id: uuid.UUID, settings: Settings) -> None:
+    """Long conversation: fold its oldest unsummarised messages into the summary."""
+    try:
+        async with get_sessionmaker()() as db:
+            chats = ChatRepository(db)
+            chat = await chats.get(chat_id)
+            if not chat:
+                return
+            messages = await chats.messages(chat_id)
+            if len(messages) - chat.summarized <= settings.chat_fold_after:
+                return
+            fold = messages[chat.summarized : len(messages) - settings.chat_keep_recent]
+            summary = await runtime.summarize(settings, chat.summary, fold)
+            if summary:
+                chat.summary = summary
+                chat.summarized += len(fold)
+                await db.commit()
+    except Exception:
+        log.exception("resumo da conversa %s", chat_id)
+
+
+def get_chat_service(db: DbSession, settings: SettingsDep) -> ChatService:
+    return ChatService(db, settings)

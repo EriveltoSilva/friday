@@ -56,3 +56,30 @@ def summary_prompt(summary: str, transcript: str) -> str:
         f"Resumo até agora:\n{summary or '(vazio)'}\n\n"
         f"Mensagens novas a incluir:\n{transcript}"
     )
+
+
+def memory_prompt(user_name: str, known: list[tuple[str, str]], question: str, answer: str) -> str:
+    """Mem0-style: decide what this exchange teaches about the user."""
+    facts = "\n".join(f"- [{i}] {c}" for i, c in known) or "(nenhum)"
+    return f"""Gere a memória de longo prazo de um assistente sobre {user_name}.
+
+Factos que já sabes (id entre parênteses retos):
+{facts}
+
+Nova troca:
+Utilizador: {question[:3000]}
+Assistente: {answer[:3000]}
+
+Decide o que esta troca ensina de duradouro sobre {user_name}: preferências (como gosta \
+das respostas), função e direção onde trabalha, projetos em que está, pessoas com quem \
+trabalha. Ignora o que só interessa a esta conversa, perguntas pontuais e conhecimento geral.
+NUNCA guardes: saúde, família ou vida íntima, religião, política, dados de clientes do banco, \
+números de conta, cartões, NIF, palavras-passe ou outros dados pessoais de terceiros.
+
+Responde só com JSON, uma lista de operações (lista vazia se não houver nada):
+[{{"op": "add", "category": "preferencia|funcao|projeto|pessoa|outro", "content": "facto curto, \
+na 3.ª pessoa"}},
+ {{"op": "update", "id": "<id>", "content": "facto corrigido"}},
+ {{"op": "delete", "id": "<id>"}}]
+Usa update quando a troca corrige ou completa um facto que já sabes, e delete quando o \
+contradiz."""

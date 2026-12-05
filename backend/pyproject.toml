@@ -9,6 +9,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "fastapi[standard]>=0.165.1",
     "google-genai>=3.7.0",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.6",
     "pyjwt>=2.15.1",

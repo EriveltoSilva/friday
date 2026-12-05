@@ -54,3 +54,26 @@ async def test_projects_are_private(settings, client):
     chat = (await client.post("/chats", headers=rui, json={})).json()
     r = await client.patch(f"/chats/{chat['id']}", headers=rui, json={"project_id": project["id"]})
     assert r.status_code == 404
+
+
+async def test_pin_and_latest_activity(settings, client, agent):
+    auth = await signup(client)
+    old = (await client.post("/projects", headers=auth, json={"name": "Antigo"})).json()
+    new = (await client.post("/projects", headers=auth, json={"name": "Novo"})).json()
+    assert (old["pinned"], old["last_activity"] == old["updated_at"]) == (False, True)
+    assert [p["name"] for p in (await client.get("/projects", headers=auth)).json()] == [
+        "Novo",
+        "Antigo",
+    ]
+
+    # a conversation in the old project brings it to the top
+    chat = (await client.post("/chats", headers=auth, json={"project_id": old["id"]})).json()
+    await client.post(f"/chats/{chat['id']}/messages", headers=auth, json={"content": "Olá"})
+    listed = (await client.get("/projects", headers=auth)).json()
+    assert [p["name"] for p in listed] == ["Antigo", "Novo"]
+    assert listed[0]["last_activity"] > listed[0]["updated_at"]
+    got = (await client.get(f"/projects/{old['id']}", headers=auth)).json()
+    assert got["last_activity"] == listed[0]["last_activity"]
+
+    r = await client.patch(f"/projects/{new['id']}", headers=auth, json={"pinned": True})
+    assert r.json()["pinned"] is True and r.json()["name"] == "Novo"

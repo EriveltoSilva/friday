@@ -15,13 +15,18 @@ import { browser } from "react-dom";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { api, type Chat, type Model } from "@/lib/api";
+import { api, type Chat, type Model, type Project } from "@/lib/api";
 import { deleteSession, getSession, type Session } from "@/lib/auth";
 
 interface App {
   session: Session;
   chats: Chat[] | null; // null while loading
   models: Model[];
+  /** The model new conversations use (the user's last choice, else the server's default). */
+  model: string | null;
+  setModel: (id: string) => void;
+  projects: Project[];
+  reloadProjects: () => Promise<void>;
   reloadChats: () => Promise<void>;
   /** A chat changed here (new title, new answer): update the sidebar without a reload. */
   touchChat: (chat: Partial<Chat> & { id: string }) => void;
@@ -29,6 +34,7 @@ interface App {
 }
 
 const AppContext = createContext<App | null>(null);
+const MODEL_KEY = "model";
 
 export function useApp(): App {
   const app = use(AppContext);
@@ -42,6 +48,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [session] = useState(getSession);
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [models, setModels] = useState<Model[]>([]);
+  const [chosen, setChosen] = useState<string | null>(() => localStorage.getItem(MODEL_KEY));
+  const [projects, setProjects] = useState<Project[]>([]);
+
+  // the user's choice while it can still run here; otherwise the default
+  const usable = models.find((m) => m.id === chosen && m.available);
+  const model = usable?.id ?? models.find((m) => m.default)?.id ?? null;
+  const setModel = useCallback((id: string) => {
+    localStorage.setItem(MODEL_KEY, id);
+    setChosen(id);
+  }, []);
+
+  const reloadProjects = useCallback(async () => {
+    try {
+      setProjects(await api<Project[]>("/projects"));
+    } catch {
+      /* the sidebar just shows none */
+    }
+  }, []);
 
   const reloadChats = useCallback(async () => {
     try {
@@ -70,14 +94,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     else {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data from the API
       void reloadChats();
+      void reloadProjects();
       api<Model[]>("/chats/models").then(setModels, () => {});
     }
-  }, [session, router, reloadChats]);
+  }, [session, router, reloadChats, reloadProjects]);
 
   if (!session) return <Splash />;
 
   return (
-    <AppContext value={{ session, chats, models, reloadChats, touchChat, logout }}>
+    <AppContext
+      value={{ session, chats, models, model, setModel, projects, reloadProjects, reloadChats, touchChat, logout }}
+    >
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset className="h-svh overflow-hidden">{children}</SidebarInset>

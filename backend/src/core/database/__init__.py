@@ -9,6 +9,7 @@ After changing a model: `uv run alembic revision --autogenerate -m "what changed
 """
 
 import datetime as dt
+import re
 import uuid
 from collections.abc import AsyncIterator
 from functools import lru_cache
@@ -80,3 +81,12 @@ def alembic_config() -> Config:
 def migrate() -> None:
     """Bring the database schema up to date (sync: run it in a thread from async code)."""
     command.upgrade(alembic_config(), "head")
+
+
+def any_word_query(text: str) -> str | None:
+    """A Postgres tsquery matching any of the words of `text` ("orçamento | 2027"), or None.
+
+    Only word characters go in, so it never has tsquery syntax errors.
+    """
+    words = list(dict.fromkeys(w.lower() for w in re.findall(r"\w{2,}", text)))[:12]
+    return " | ".join(words) or None

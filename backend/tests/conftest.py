@@ -49,8 +49,14 @@ async def migrated_db() -> AsyncIterator[None]:
 
 
 @pytest.fixture
-async def settings(migrated_db) -> AsyncIterator[Settings]:
-    """Settings for a test with the database, which starts empty."""
+async def settings(migrated_db, monkeypatch) -> AsyncIterator[Settings]:
+    """Settings for a test with the database, which starts empty. No embeddings (the
+    memory falls back to words), unless a test patches `runtime.embed`."""
+
+    async def no_embedding(settings, text):
+        return None
+
+    monkeypatch.setattr(runtime, "embed", no_embedding)
     async with database.get_sessionmaker()() as db:
         await db.execute(text("TRUNCATE tbl_users CASCADE"))
         await db.commit()
@@ -78,18 +84,33 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
 
 @pytest.fixture
 def agent(monkeypatch) -> dict:
-    """The fake model: records what it was asked, answers in two pieces."""
-    calls: dict = {"stream": [], "complete": []}
+    """The fake model: records what it was asked, answers in two pieces.
 
-    async def stream_answer(settings, system, history, info):
-        calls["stream"].append({"system": system, "history": history})
+    Tests script it: `agent["script"]` is a list of turns, each
+    {"text": [pieces], "tool_calls": [{"id", "name", "args"}]}, used one per model call
+    before the default answer. `agent["memory"]` is what the memory extraction gets.
+    """
+    calls: dict = {"stream": [], "complete": [], "script": [], "memory": "[]"}
+
+    async def stream_answer(settings, model, system, history, info, tools=None):
+        calls["stream"].append(
+            {"model": model, "system": system, "history": history, "tools": tools}
+        )
         info["sources"] = [{"title": "Exemplo", "url": "https://example.com"}]
         info["tokens"] = 42
+        if calls["script"]:
+            turn = calls["script"].pop(0)
+            info["tool_calls"] = turn.get("tool_calls", [])
+            for piece in turn.get("text", []):
+                yield piece
+            return
         yield "Olá, "
         yield "**Ana**."
 
     async def complete(settings, prompt):
         calls["complete"].append(prompt)
+        if "memória de longo prazo" in prompt:
+            return calls["memory"]
         return "Resumo dos factos" if "resumo" in prompt else "«Saudação inicial»"
 
     monkeypatch.setattr(runtime, "stream_answer", stream_answer)
@@ -158,3 +179,13 @@ def stage_settings(workspace: Path) -> Iterator[Settings]:
     board_services.commands.clear()
     yield s
     app.dependency_overrides.clear()
+
+
+async def make_admin(username: str = "ana") -> None:
+    from sqlalchemy import update
+
+    from src.identity.models import User
+
+    async with database.get_sessionmaker()() as db:
+        await db.execute(update(User).where(User.username == username).values(role="admin"))
+        await db.commit()

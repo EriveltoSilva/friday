@@ -27,3 +27,6 @@ class UserRepository:
 
     def add(self, user: User) -> None:
         self.db.add(user)
+
+    async def list_all(self) -> list[User]:
+        return list((await self.db.scalars(select(User).order_by(User.created_at))).all())

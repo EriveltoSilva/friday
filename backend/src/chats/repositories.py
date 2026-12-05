@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.chats.models import Chat, Message
+from src.core.database import any_word_query
 
 
 class ChatRepository:
@@ -38,3 +39,24 @@ class ChatRepository:
     async def count_messages(self, chat_id: uuid.UUID) -> int:
         query = select(func.count()).select_from(Message).where(Message.chat_id == chat_id)
         return await self.db.scalar(query) or 0
+
+    async def search_messages(
+        self, user_id: uuid.UUID, text: str, limit: int = 8
+    ) -> list[tuple[Message, Chat]]:
+        """The user's messages, in every conversation, that share words with `text`."""
+        words = any_word_query(text)
+        if not words:
+            return []
+        tsquery = func.to_tsquery("portuguese", words)
+        tsv = func.to_tsvector("portuguese", Message.content)
+        query = (
+            select(Message, Chat)
+            .join(Chat, Message.chat_id == Chat.id)
+            .where(Chat.user_id == user_id, tsv.op("@@")(tsquery))
+            .order_by(func.ts_rank(tsv, tsquery).desc(), Message.created_at.desc())
+            .limit(limit)
+        )
+        return [(m, c) for m, c in (await self.db.execute(query)).all()]
+
+    async def delete_message(self, message: Message) -> None:
+        await self.db.delete(message)

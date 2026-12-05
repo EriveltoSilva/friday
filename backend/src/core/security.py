@@ -4,6 +4,7 @@
     create_access_token(user, settings) a JWT (HS256, JWT_SECRET) the clients send back
                                         as `Authorization: Bearer ...`
     CurrentUser                         the logged-in user, for protected routes (401 otherwise)
+    AdminUser / require_role(...)       ...who must also have a role (403 otherwise)
 
 The token's claims (sub, username, full_name, role) are what the frontend shows
 without asking again. SSO (Entra ID) will replace the password form later; the
@@ -25,7 +26,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
-from src.core.exceptions import UnauthenticatedException
+from src.core.exceptions import UnauthenticatedException, UnauthorizedException
+from src.identity.enums import UserRole
 from src.identity.models import User
 from src.identity.repositories import UserRepository
 
@@ -86,3 +88,17 @@ async def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_role(*roles: str):
+    """A dependency: the logged-in user, if they have one of these roles (403 otherwise)."""
+
+    async def guard(user: CurrentUser) -> User:
+        if user.role not in roles:
+            raise UnauthorizedException("não tens permissão para isto")
+        return user
+
+    return guard
+
+
+AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]

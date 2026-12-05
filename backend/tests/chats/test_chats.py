@@ -81,7 +81,7 @@ async def test_no_model_key(settings, client):
 async def test_model_failure_reaches_the_user(settings, client, agent, monkeypatch):
     from src.agents import runtime
 
-    async def broken(settings, system, history, info):
+    async def broken(settings, model, system, history, info, tools=None):
         yield "Meia "
         raise RuntimeError("caiu a ligação")
 
@@ -103,6 +103,7 @@ async def test_models(settings, client):
         "name": "Gemini 3.8 Flash",
         "description": "Com pesquisa na web",
         "available": True,
+        "default": True,
     }
     assert [m["available"] for m in models] == [True, False, False]
     assert (await client.get("/chats/models")).status_code == 401

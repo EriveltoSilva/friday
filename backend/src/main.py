@@ -11,12 +11,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.agents.routes import admin_router as persona_admin_router
 from src.auth.routes import router as auth_router
 from src.chats.routes import router as chats_router
 from src.core.config import get_settings
 from src.core.database import migrate
 from src.core.database.seeds import ensure_admin
 from src.core.exceptions.handlers import register_exception_handlers
+from src.identity.routes import admin_router as users_admin_router
+from src.memories.routes import router as memories_router
 from src.projects.routes import router as projects_router
 from src.stage.routes import desktop_router, files_router
 from src.stage.routes import router as stage_router
@@ -57,6 +60,9 @@ for router in [
     auth_router,
     chats_router,
     projects_router,
+    memories_router,
+    users_admin_router,
+    persona_admin_router,
     voice_router,
     stage_router,
     files_router,

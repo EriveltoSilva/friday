@@ -3,6 +3,7 @@
 Deleting a project keeps its conversations; they just leave the project.
 """
 
+import datetime as dt
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,19 @@ from src.identity.models import User
 from src.projects.models import Project
 from src.projects.repositories import ProjectRepository
 from src.projects.schemas import CreateProjectRequest, PatchProjectRequest, ProjectResponse
+
+
+def _response(project: Project, last_activity: dt.datetime | None = None) -> ProjectResponse:
+    return ProjectResponse(
+        id=project.id,
+        name=project.name,
+        description=project.description,
+        instructions=project.instructions,
+        pinned=project.pinned,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+        last_activity=last_activity or project.updated_at,
+    )
 
 
 class ProjectService:
@@ -27,9 +41,7 @@ class ProjectService:
         return project
 
     async def list_projects(self, user: User) -> list[ProjectResponse]:
-        return [
-            ProjectResponse.model_validate(p) for p in await self.projects.list_for_user(user.id)
-        ]
+        return [_response(p, last) for p, last in await self.projects.list_for_user(user.id)]
 
     async def create_project(self, user: User, body: CreateProjectRequest) -> ProjectResponse:
         project = Project(
@@ -40,20 +52,22 @@ class ProjectService:
         )
         self.projects.add(project)
         await self.db.commit()
-        return ProjectResponse.model_validate(project)
+        await self.db.refresh(project)
+        return _response(project)
 
     async def get_project(self, user: User, project_id: uuid.UUID) -> ProjectResponse:
-        return ProjectResponse.model_validate(await self._own(user, project_id))
+        project = await self._own(user, project_id)
+        return _response(project, await self.projects.last_activity(project))
 
     async def patch_project(
         self, user: User, project_id: uuid.UUID, body: PatchProjectRequest
     ) -> ProjectResponse:
         project = await self._own(user, project_id)
         for field, value in body.model_dump(exclude_none=True).items():
-            setattr(project, field, value.strip())
+            setattr(project, field, value.strip() if isinstance(value, str) else value)
         await self.db.commit()
         await self.db.refresh(project)
-        return ProjectResponse.model_validate(project)
+        return _response(project, await self.projects.last_activity(project))
 
     async def delete_project(self, user: User, project_id: uuid.UUID) -> None:
         await self.projects.delete(await self._own(user, project_id))

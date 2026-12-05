@@ -1,19 +1,22 @@
 """GET    /chats?project_id=           my conversations, most recent first
-GET    /chats/models                the models (only the one in use is available, for now)
-POST   /chats          {title?, project_id?}
-GET    /chats/{id}
-PATCH  /chats/{id}     {title?, pinned?, project_id?}
+GET    /chats/models                the models a conversation can use
+POST   /chats          {title?, project_id?, model?}
+GET    /chats/{id}                  with `pending` when a tool waits for confirmation
+PATCH  /chats/{id}     {title?, pinned?, project_id?, model?}
 DELETE /chats/{id}                  messages and all
 GET    /chats/{id}/messages         in order
-POST   /chats/{id}/messages {content}
-       ask: the answer streams back as server-sent events (delta, done, error)
-       (409 while the previous question is still being answered)
+POST   /chats/{id}/messages {content, if_busy?}   ask
+POST   /chats/{id}/retry    {if_busy?}            answer the last question again
+POST   /chats/{id}/tool-calls/{call_id}/confirm {approve}   yes or no to an irreversible tool
+       ...these three stream server-sent events: delta, tool, confirm, error, done
+POST   /chats/{id}/cancel           stop the agent (what it wrote so far is kept)
 POST   /chats/{id}/voice    {user, assistant}
        save a turn of a voice conversation (its transcription) -> {messages, title}
 """
 
 import json
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
@@ -24,19 +27,23 @@ from src.chats.schemas import (
     ChatModelResponse,
     ChatQuery,
     ChatResponse,
+    ConfirmToolCallRequest,
     CreateChatRequest,
     MessageResponse,
     PatchChatRequest,
+    RetryAnswerRequest,
     SaveVoiceTurnRequest,
     SendMessageRequest,
     VoiceTurnResponse,
 )
-from src.chats.services import ChatService, fold_old_messages, get_chat_service
+from src.chats.services.answer_services import AnswerService, get_answer_service
+from src.chats.services.chat_services import ChatService, fold_old_messages, get_chat_service
 from src.core.config import SettingsDep
 from src.core.security import CurrentUser
 
 router = APIRouter(prefix="/chats", tags=["chats"])
 Service = Annotated[ChatService, Depends(get_chat_service)]
+Answers = Annotated[AnswerService, Depends(get_answer_service)]
 
 # no-transform: proxies (Next, nginx) must not gzip it, or the pieces arrive all at once
 SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
@@ -44,6 +51,15 @@ SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "
 
 def sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+
+
+def stream(events: AsyncIterator[dict], answers: AnswerService) -> StreamingResponse:
+    return StreamingResponse(
+        (sse(e) async for e in events),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+        background=BackgroundTask(answers.after_answer),
+    )
 
 
 @router.get("")
@@ -89,19 +105,35 @@ async def list_messages(
 
 @router.post("/{chat_id}/messages")
 async def send_message(
-    chat_id: uuid.UUID,
-    body: SendMessageRequest,
-    user: CurrentUser,
-    service: Service,
-    settings: SettingsDep,
+    chat_id: uuid.UUID, body: SendMessageRequest, user: CurrentUser, answers: Answers
 ) -> StreamingResponse:
-    events = await service.ask(user, chat_id, body)
-    return StreamingResponse(
-        (sse(e) async for e in events),
-        media_type="text/event-stream",
-        headers=SSE_HEADERS,
-        background=BackgroundTask(fold_old_messages, chat_id, settings),
-    )
+    return stream(await answers.ask(user, chat_id, body), answers)
+
+
+@router.post("/{chat_id}/retry")
+async def retry_answer(
+    chat_id: uuid.UUID,
+    user: CurrentUser,
+    answers: Answers,
+    body: RetryAnswerRequest | None = None,
+) -> StreamingResponse:
+    return stream(await answers.retry(user, chat_id, body or RetryAnswerRequest()), answers)
+
+
+@router.post("/{chat_id}/tool-calls/{call_id}/confirm")
+async def confirm_tool_call(
+    chat_id: uuid.UUID,
+    call_id: uuid.UUID,
+    body: ConfirmToolCallRequest,
+    user: CurrentUser,
+    answers: Answers,
+) -> StreamingResponse:
+    return stream(await answers.confirm(user, chat_id, call_id, body), answers)
+
+
+@router.post("/{chat_id}/cancel", status_code=204)
+async def cancel(chat_id: uuid.UUID, user: CurrentUser, service: Service) -> None:
+    await service.cancel(user, chat_id)
 
 
 @router.post("/{chat_id}/voice", status_code=201)

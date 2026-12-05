@@ -47,10 +47,12 @@ backend/
 │   │   ├── security.py      passwords, JWT, CurrentUser
 │   │   └── filesystem.py    safe_join, resolve, find_places (paths on this computer)
 │   ├── auth/                signup, login, me, password            /auth/*
-│   ├── identity/            users and roles (models, repository)    (no routes yet)
+│   ├── identity/            users and roles; managing them          /admin/users/*
 │   ├── chats/               conversations and messages, streaming   /chats/*
 │   ├── projects/            conversations grouped, with instructions /projects/*
-│   ├── agents/              the agent: providers, prompts, context, runtime (no DB yet)
+│   ├── agents/              the agent: providers, tools, the loop, runs, memory,
+│   │                        the persona (versioned)                 /admin/persona/*
+│   ├── memories/            what the BAIO knows about each user     /me/memories/*
 │   ├── voice/               Gemini Live tokens                      /voice/*
 │   └── stage/               the desktop stage and this PC: presence, board, notes,
 │                            media, file explorer, mouse/keyboard    /config, /fs/*, ...
@@ -73,7 +75,7 @@ route outside it. The web app (Next) and the desktop app (Vite/Electron) proxy t
 | `enums.py` | Domain enums (when needed) |
 | `README.md` | Only for modules others depend on: their public surface |
 
-A module only has the files it needs (`agents/` has no models yet; `identity/` no routes).
+A module only has the files it needs.
 
 **Cross-domain imports:** a module may import another's `models`, `repositories`,
 `schemas` and `enums`; **never** its `services` or `routes`. Shared logic goes to `core/`.
@@ -88,10 +90,14 @@ desktop) share.
 | `providers/` | one module per model provider (`stream`, `complete`); which one answers |
 | `prompts.py` | the persona and the prompts of small jobs (titles, summaries) |
 | `context.py` | pure functions that build what the model sees from a conversation |
-| `runtime.py` | `stream_answer`, `complete`, `make_title`, `summarize`, `model_error` |
+| `runtime.py` | `stream_answer`, `complete`, `embed`, `make_title`, `summarize`, `model_error` |
+| `tools/` | the tools, each with a risk: read, write, irreversible (needs the user's yes) |
+| `loop.py` | model → tools → model, within the limits of a run (steps, seconds, tokens) |
+| `runs.py` | one run at a time per conversation (queue, cancel, reject), the tool audit |
+| `memory.py` | facts about the user: the relevant ones for an answer, the extraction after it |
+| `models.py` | `Persona` (versioned), `AgentRun`, `ToolCall` |
 
-It never imports a domain's services; domains call it. The tool loop, skills, memory
-extraction and per-run limits (PRD) grow here as `tools/`, `skills/`, `memory.py`.
+It never imports a domain's services; domains call it. Skills (PRD) grow here as `skills/`.
 
 ## Key patterns
 
@@ -139,7 +145,8 @@ add `limit`/`offset` query params in a `<Entity>Query`, and a page wrapper then,
 
 ### Streaming
 
-`POST /chats/{id}/messages` answers in server-sent events. The service saves the question,
+`POST /chats/{id}/messages` (and `/retry`, `/tool-calls/{id}/confirm`) answer in
+server-sent events: `delta`, `tool`, `confirm`, `error`, `done`. The service saves the question,
 then returns an async iterator of event dicts; the route frames them (`data: ...\n\n`)
 with `Cache-Control: no-transform` so proxies don't buffer. Anything written after the
 response started uses its own session (`get_sessionmaker()()`), never the request's.

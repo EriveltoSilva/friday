@@ -35,6 +35,8 @@ export function Composer({
   voice,
   placeholder = "Como posso ajudar hoje?",
   autoFocus = true,
+  model,
+  onModel,
 }: {
   onSend: (text: string) => void;
   onStop?: () => void;
@@ -42,6 +44,8 @@ export function Composer({
   voice?: Voice;
   placeholder?: string;
   autoFocus?: boolean;
+  model?: string | null; // the model in use (default: the app's)
+  onModel?: (id: string) => void;
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -94,7 +98,7 @@ export function Composer({
         {voice && <MicButton voice={voice} />}
 
         <div className="ml-auto flex items-center gap-1.5">
-          <ModelPicker />
+          <ModelPicker model={model} onModel={onModel} />
           {busy && onStop ? (
             <Button size="icon" onClick={onStop} title="Parar" className="size-8 rounded-lg">
               <Square className="size-3.5 fill-current" />
@@ -152,10 +156,13 @@ function MicButton({ voice }: { voice: Voice }) {
   );
 }
 
-/** The model: the one in use, and the others locked (choosing comes later). */
-function ModelPicker() {
-  const { models } = useApp();
-  const current = models.find((m) => m.available);
+/** The model: the one in use; the others can be chosen if their key is on the server. */
+function ModelPicker({ model, onModel }: { model?: string | null; onModel?: (id: string) => void }) {
+  const app = useApp();
+  const { models } = app;
+  const pick = onModel ?? app.setModel;
+  const id = model ?? app.model;
+  const current = models.find((m) => m.id === id) ?? models.find((m) => m.default);
   if (!current) return null;
   return (
     <DropdownMenu>
@@ -169,15 +176,20 @@ function ModelPicker() {
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Modelo</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {models.map((m) => (
-          <DropdownMenuItem key={m.id} disabled={!m.available} className="items-start gap-2 py-2">
+          <DropdownMenuItem
+            key={m.id}
+            disabled={!m.available}
+            onSelect={() => m.id !== current.id && pick(m.id)}
+            className="items-start gap-2 py-2"
+          >
             <div className="flex-1">
               <div className="text-sm">{m.name}</div>
               {m.description && <div className="text-xs text-muted-foreground">{m.description}</div>}
             </div>
-            {m.available ? (
+            {m.id === current.id ? (
               <Check className="mt-0.5 size-4 text-brand" />
             ) : (
-              <Lock className="mt-0.5 size-3.5 text-muted-foreground" />
+              !m.available && <Lock className="mt-0.5 size-3.5 text-muted-foreground" />
             )}
           </DropdownMenuItem>
         ))}

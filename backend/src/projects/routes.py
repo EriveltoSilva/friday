@@ -1,7 +1,7 @@
-"""GET    /projects                             my projects, most recent first
+"""GET    /projects                             my projects, latest activity first
 POST   /projects     {name, description?, instructions?}
 GET    /projects/{id}
-PATCH  /projects/{id} {name?, description?, instructions?}
+PATCH  /projects/{id} {name?, description?, instructions?, pinned?}
 DELETE /projects/{id}                        its conversations stay, outside any project
 
 A conversation joins a project with POST/PATCH /chats {project_id}.

@@ -2,10 +2,27 @@
 
 /**
  * The sidebar (from the wey frontend's, laid out like Claude's): new chat,
- * search, pinned and recent conversations, and the user at the bottom.
+ * search, the projects, pinned and recent conversations, and the user at
+ * the bottom (with what the BAIO knows about them and, for administrators,
+ * the administration).
  */
 
-import { ChevronsUpDown, LogOut, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
+import {
+  Brain,
+  ChevronsUpDown,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  LogOut,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -18,6 +35,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -35,11 +55,12 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { useSidebar } from "@/hooks/use-sidebar";
-import { api, type Chat } from "@/lib/api";
+import { api, type Chat, type Project } from "@/lib/api";
 import { initials } from "@/lib/auth";
 
 export function AppSidebar() {
-  const { chats } = useApp();
+  const { chats, projects } = useApp();
+  const pathname = usePathname();
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const { setOpen, isMobile, setOpenMobile } = useSidebar();
@@ -48,6 +69,7 @@ export function AppSidebar() {
   const shown = (chats ?? []).filter((c) => !q || c.title.toLowerCase().includes(q));
   const pinned = shown.filter((c) => c.pinned);
   const recent = shown.filter((c) => !c.pinned);
+  const pinnedProjects = projects.filter((p) => p.pinned && (!q || p.name.toLowerCase().includes(q)));
   const closeOnMobile = () => isMobile && setOpenMobile(false);
 
   return (
@@ -86,6 +108,18 @@ export function AppSidebar() {
               <span>Pesquisar</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              tooltip="Projetos"
+              isActive={pathname.startsWith("/projeto")}
+            >
+              <Link href="/projetos" onClick={closeOnMobile}>
+                <FolderOpen />
+                <span>Projetos</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         </SidebarMenu>
         {searching && (
           <input
@@ -100,7 +134,9 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="scrollbar-hide">
-        {pinned.length > 0 && <ChatGroup label="Fixadas" chats={pinned} onPick={closeOnMobile} />}
+        {(pinned.length > 0 || pinnedProjects.length > 0) && (
+          <ChatGroup label="Fixadas" chats={pinned} projects={pinnedProjects} onPick={closeOnMobile} />
+        )}
         <ChatGroup
           label="Recentes"
           chats={recent}
@@ -120,18 +156,20 @@ export function AppSidebar() {
 function ChatGroup({
   label,
   chats,
+  projects: shownProjects = [],
   onPick,
   empty,
 }: {
   label: string;
   chats: Chat[];
+  projects?: Project[];
   onPick: () => void;
   empty?: string;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const { isMobile } = useSidebar();
-  const { reloadChats, touchChat } = useApp();
+  const { reloadChats, touchChat, projects } = useApp();
 
   async function change(chat: Chat, body: Partial<Chat>) {
     await api(`/chats/${chat.id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -157,6 +195,16 @@ function ChatGroup({
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
       <SidebarMenu>
+        {shownProjects.map((p) => (
+          <SidebarMenuItem key={p.id}>
+            <SidebarMenuButton asChild isActive={pathname === `/projeto/${p.id}`}>
+              <Link href={`/projeto/${p.id}`} onClick={onPick} title={p.name}>
+                <FolderOpen />
+                <span>{p.name}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
         {!chats.length && empty && <p className="px-2 py-1 text-xs text-muted-foreground">{empty}</p>}
         {chats.map((chat) => (
           <SidebarMenuItem key={chat.id}>
@@ -185,6 +233,35 @@ function ChatGroup({
                   <Pencil />
                   Mudar o nome
                 </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="gap-2">
+                    <FolderInput className="size-4 text-muted-foreground" />
+                    Mover para projeto
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-48">
+                    {projects.map((p) => (
+                      <DropdownMenuItem
+                        key={p.id}
+                        disabled={chat.project_id === p.id}
+                        onSelect={() => change(chat, { project_id: p.id })}
+                      >
+                        <Folder />
+                        <span className="truncate">{p.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                    {!projects.length && (
+                      <p className="px-2 py-1.5 text-xs text-muted-foreground">Ainda sem projetos</p>
+                    )}
+                    {chat.project_id && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => change(chat, { project_id: null })}>
+                          Tirar do projeto
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onSelect={() => remove(chat)}>
                   <Trash2 />
@@ -237,6 +314,20 @@ function NavUser() {
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5">{who}</div>
             </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link href="/memoria">
+                <Brain />O que o BAIO sabe sobre mim
+              </Link>
+            </DropdownMenuItem>
+            {session.role === "admin" && (
+              <DropdownMenuItem asChild>
+                <Link href="/admin">
+                  <Shield />
+                  Administração
+                </Link>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={logout}>
               <LogOut />

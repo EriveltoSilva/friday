@@ -1,13 +1,13 @@
 """The agent's entry points: answer, and the small jobs around a conversation.
 
-    stream_answer(settings, system, history, info)   the answer, piece by piece
+    stream_answer(settings, model, system, history, info, tools)   one model call, streamed
     complete(settings, prompt)                       one short, plain answer
+    embed(settings, text)                            a vector for memory search (or None)
     make_title(settings, question, answer)           a conversation's title
     summarize(settings, summary, messages)           the summary, with older messages folded in
     model_error(exc)                                 what the user sees when the model fails
 
-Today this is one model call per answer. The tool loop (search_knowledge,
-remember, the desktop's tools...), per-run limits and subagents grow here.
+The loop that calls tools around these is in loop.py.
 """
 
 import logging
@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Sequence
 
 from src.agents import prompts
 from src.agents.context import Said, transcript
-from src.agents.providers import provider
+from src.agents.providers import gemini, provider
 from src.core.config import Settings
 
 log = logging.getLogger(__name__)
@@ -23,14 +23,30 @@ DEFAULT_TITLE = "Nova conversa"
 
 
 def stream_answer(
-    settings: Settings, system: str, history: list[dict], info: dict
+    settings: Settings,
+    model: str,
+    system: str,
+    history: list[dict],
+    info: dict,
+    tools: list[dict] | None = None,
 ) -> AsyncIterator[str]:
-    """Fills `info` as it goes: "sources" (the web pages used), "tokens" (the cost)."""
-    return provider(settings).stream(settings, system, history, info)
+    """Fills `info` as it goes: "sources", "tokens", "tool_calls" (providers/__init__.py)."""
+    return provider(settings, model).stream(settings, model, system, history, info, tools)
 
 
 async def complete(settings: Settings, prompt: str) -> str:
     return await provider(settings).complete(settings, prompt)
+
+
+async def embed(settings: Settings, text: str) -> list[float] | None:
+    """Gemini embeddings; None without GEMINI_API_KEY or when it fails (text search then)."""
+    if not settings.gemini_api_key:
+        return None
+    try:
+        return (await gemini.embed(settings, [text]))[0]
+    except Exception:
+        log.exception("embedding")
+        return None
 
 
 async def make_title(settings: Settings, question: str, answer: str) -> str:

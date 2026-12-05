@@ -14,6 +14,8 @@
  * Options: `chatId` gives the assistant that conversation as context (the
  * backend puts it in the token); `onTurn` gets every finished turn, to save
  * it in the history. The turns are handed over one at a time, in order.
+ * The tools the voice model asks for (other than ending the conversation)
+ * run in the backend: POST /voice/tools.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -65,6 +67,10 @@ export function useVoice({ chatId, onTurn }: Options = {}): Voice {
     const v = new LiveVoice({
       getToken: () =>
         post<{ token: string; model: string }>("/voice/web-token", { chat_id: options.current.chatId ?? null }),
+      // search_history, remember...: run by the backend, checked and recorded like the text's
+      onTool: async (name, args) =>
+        (await post<{ result: unknown }>("/voice/tools", { name, args, chat_id: options.current.chatId ?? null }))
+          .result,
       onTurn: (user, assistant) => {
         queue.current = queue.current.then(async () => {
           try {

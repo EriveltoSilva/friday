@@ -1,7 +1,7 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint, false, func
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,6 +23,8 @@ class Chat(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     summarized: Mapped[int] = mapped_column(default=0)
     pinned: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # the model chosen for this conversation (None: the default, agents.providers.model_name)
+    model: Mapped[str | None] = mapped_column(String(64))
     # Moves only when messages arrive (the list is "most recent first"), not on a
     # rename or a pin; so, unlike the mixin's, it has no onupdate.
     updated_at: Mapped[dt.datetime] = mapped_column(
@@ -39,7 +41,15 @@ class Chat(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "tbl_messages"
-    __table_args__ = (UniqueConstraint("chat_id", "seq"),)
+    __table_args__ = (
+        UniqueConstraint("chat_id", "seq"),
+        # full-text search over what was said (search_history)
+        Index(
+            "ix_tbl_messages_content_fts",
+            text("to_tsvector('portuguese', content)"),
+            postgresql_using="gin",
+        ),
+    )
 
     chat_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tbl_chats.id", ondelete="CASCADE"), index=True
@@ -56,5 +66,7 @@ class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     model: Mapped[str | None] = mapped_column(String(64))
     tokens: Mapped[int | None] = mapped_column()
     ms: Mapped[int | None] = mapped_column()
+    # the tools used to write it: [{"name", "status", "label"}] (the full record: tbl_tool_calls)
+    tool_calls: Mapped[list] = mapped_column(JSONB, default=list)
 
     chat: Mapped[Chat] = relationship(back_populates="messages")

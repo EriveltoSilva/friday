@@ -7,7 +7,7 @@ from pydantic import SecretStr
 
 from src.voice import services as voice
 from src.voice.schemas import VoiceTokenResponse
-from tests.conftest import signup
+from tests.conftest import make_admin, signup
 
 
 def fake_gemini(monkeypatch, seen: dict, fail: bool = False) -> None:
@@ -90,4 +90,57 @@ async def test_web_token_knows_the_conversation(settings, client, agent, monkeyp
 
     rui = await signup(client, username="rui", email="rui@empresa.ao")
     r = await client.post("/voice/web-token", headers=rui, json={"chat_id": chat_id})
+    assert r.status_code == 404
+
+
+async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
+    seen: dict = {}
+
+    async def make_token(s, config):
+        seen.update(config)
+        return VoiceTokenResponse(token="t", model="m", expires=dt.datetime.now(dt.UTC))
+
+    monkeypatch.setattr(voice, "make_token", make_token)
+    auth = await signup(client)
+    await client.post("/me/memories", headers=auth, json={"content": "Prefere respostas curtas"})
+    await make_admin()
+    persona = {"content": "És o BAIO, o assistente do banco BAI.", "rules": "Sê breve."}
+    await client.put("/admin/persona", headers=auth, json=persona)
+    await client.post("/voice/web-token", headers=auth, json={})
+    names = [d["name"] for d in seen["tools"][0]["function_declarations"]]
+    assert names == ["end_conversation", "search_history", "remember"]  # never `forget`
+    remember = seen["tools"][0]["function_declarations"][2]
+    assert remember["parameters"]["type"] == "OBJECT"
+    assert "Sê breve." in seen["system_instruction"]
+    assert "Prefere respostas curtas" in seen["system_instruction"]
+
+    chat_id = (await client.post("/chats", headers=auth, json={})).json()["id"]
+    r = await client.post(
+        "/voice/tools",
+        headers=auth,
+        json={"name": "remember", "args": {"fact": "Vai a Benguela amanhã"}, "chat_id": chat_id},
+    )
+    assert r.json() == {"result": {"saved": "Vai a Benguela amanhã"}}
+    r = await client.post("/voice/tools", headers=auth, json={"name": "forget", "args": {}})
+    assert "não está disponível por voz" in r.json()["result"]["error"]
+    r = await client.post("/voice/tools", headers=auth, json={"name": "nada"})
+    assert "error" in r.json()["result"]
+
+    from sqlalchemy import select
+
+    from src.agents.models import ToolCall
+    from src.core.database import get_sessionmaker
+
+    async with get_sessionmaker()() as db:
+        calls = (await db.scalars(select(ToolCall).order_by(ToolCall.created_at))).all()
+    assert [(c.tool_name, c.channel, c.status) for c in calls] == [
+        ("remember", "voice", "done"),
+        ("forget", "voice", "refused"),
+        ("nada", "voice", "refused"),
+    ]
+
+    rui = await signup(client, username="rui", email="rui@empresa.ao")
+    r = await client.post(
+        "/voice/tools", headers=rui, json={"name": "remember", "chat_id": chat_id}
+    )
     assert r.status_code == 404

@@ -5,14 +5,20 @@
  *
  * While the assistant answers, the ring beside the answer thinks (nothing
  * yet) and then speaks (a pulse for every piece of text that arrives).
+ * The tools it uses show as chips; one that can't be undone waits for the
+ * user's yes or no in a card (also after a reload: the chat says so).
+ * Stop asks the backend to stop (what was written is kept); the last answer
+ * can be copied, read out loud or answered again.
  * A voice conversation here knows the conversation so far, and every turn
- * of it is saved and shows up in the list, marked with a microphone.
+ * of it is saved and shows up in the list, marked with a microphone; the
+ * tools the voice asks for run in the backend, like the text's.
  */
 
-import { Globe, Mic } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Answer, ConfirmCard, ToolChips, VoiceMark } from "@/components/answer";
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
 import { Markdown } from "@/components/markdown";
@@ -20,24 +26,43 @@ import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
 import { useVoice } from "@/hooks/use-voice";
-import { ApiError, api, ask, type Chat, type Message, PENDING, post, type Source, type VoiceSaved } from "@/lib/api";
+import {
+  type AnswerEvent,
+  ApiError,
+  api,
+  type Chat,
+  type Message,
+  PENDING,
+  type Pending,
+  patch,
+  post,
+  streamAnswer,
+  type ToolUse,
+  type VoiceSaved,
+} from "@/lib/api";
 
 interface Draft {
   content: string;
   pulse: number; // pieces received so far
+  tools: ToolUse[];
   error?: string;
 }
+
+const EMPTY: Draft = { content: "", pulse: 0, tools: [] };
 
 export function ChatRoom() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { touchChat } = useApp();
+  const { touchChat, models, setModel, projects } = useApp();
   const [chat, setChat] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [pending, setPending] = useState<Pick<Pending, "tool_call_id" | "name" | "label"> | null>(null);
+  const [streaming, setStreaming] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // follow the answer unless the user scrolled up
+
   const saveTurn = useCallback(
     async (user: string, assistant: string) => {
       const saved = await post<VoiceSaved>(`/chats/${id}/voice`, { user, assistant });
@@ -50,40 +75,93 @@ export function ChatRoom() {
   );
   const voice = useVoice({ chatId: id, onTurn: saveTurn });
 
-  const send = useCallback(
-    async (question: string) => {
-      const mine: Message = { id: crypto.randomUUID(), role: "user", content: question, sources: [] };
-      setMessages((m) => [...(m ?? []), mine]);
-      setDraft({ content: "", pulse: 0 });
+  /** Stream an answer endpoint into the draft; the saved message replaces it at the end. */
+  const run = useCallback(
+    async (path: string, body: unknown, start: Draft) => {
+      setDraft(start);
+      setPending(null);
+      setStreaming(true);
       stick.current = true;
       abort.current = new AbortController();
       let failed = "";
+      let done = false;
+      const onEvent = (e: AnswerEvent) => {
+        if (e.type === "delta")
+          setDraft((d) => d && { ...d, content: d.content + e.text, pulse: d.pulse + 1 });
+        else if (e.type === "tool")
+          setDraft((d) => d && { ...d, tools: [...d.tools, { name: e.name, status: e.status, label: e.label }] });
+        else if (e.type === "confirm")
+          setPending({ tool_call_id: e.call.id, name: e.call.name, label: e.call.label });
+        else if (e.type === "error") failed = e.detail;
+        else {
+          done = true;
+          setDraft(null);
+          setMessages((m) => [...(m ?? []), e.message]);
+          setChat((c) => c && { ...c, title: e.title });
+          touchChat({ id, title: e.title });
+        }
+      };
       try {
-        await ask(
-          id,
-          question,
-          (e) => {
-            if (e.type === "delta") setDraft((d) => d && { content: d.content + e.text, pulse: d.pulse + 1 });
-            else if (e.type === "error") failed = e.detail;
-            else {
-              setDraft(null);
-              setMessages((m) => [...(m ?? []), e.message]);
-              setChat((c) => c && { ...c, title: e.title });
-              touchChat({ id, title: e.title });
-            }
-          },
-          abort.current.signal,
-        );
+        await streamAnswer(path, body, onEvent, abort.current.signal);
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") failed = "Interrompido.";
         else failed = e instanceof ApiError ? e.message : "A ligação ao servidor falhou.";
       }
       abort.current = null;
-      // failed or stopped mid-answer: what arrived stays on screen, with the reason
-      if (failed) setDraft((d) => ({ content: d?.content ?? "", pulse: 0, error: failed }));
+      setStreaming(false);
+      // failed or stopped before anything was saved: what arrived stays, with the reason
+      if (failed && !done) setDraft((d) => ({ ...(d ?? EMPTY), pulse: 0, error: failed }));
+      else if (failed) setDraft({ ...EMPTY, error: failed });
     },
     [id, touchChat],
   );
+
+  const waiting = useRef(false); // a tool waits for a yes (mirrors `pending`, for send)
+  useEffect(() => {
+    waiting.current = pending !== null;
+  }, [pending]);
+
+  const send = useCallback(
+    async (question: string) => {
+      const dropped = waiting.current; // the backend closes that answer, saying it wasn't done
+      const mine: Message = { id: crypto.randomUUID(), role: "user", content: question, sources: [] };
+      setMessages((m) => [...(m ?? []), mine]);
+      await run(`/chats/${id}/messages`, { content: question }, EMPTY);
+      if (dropped) setMessages(await api<Message[]>(`/chats/${id}/messages`));
+    },
+    [id, run],
+  );
+
+  const retry = useCallback(() => {
+    // the last answer goes away; the new one takes its place
+    setMessages((m) => (m && m.at(-1)?.role === "assistant" ? m.slice(0, -1) : m));
+    return run(`/chats/${id}/retry`, {}, EMPTY);
+  }, [id, run]);
+
+  const confirm = useCallback(
+    (approve: boolean) => {
+      if (!pending) return;
+      const url = `/chats/${id}/tool-calls/${pending.tool_call_id}/confirm`;
+      return run(url, { approve }, { ...(draft ?? EMPTY), error: undefined });
+    },
+    [id, pending, draft, run],
+  );
+
+  /** Ask the backend to stop: the answer then ends by itself, with what was written. */
+  const stop = useCallback(async () => {
+    try {
+      await post(`/chats/${id}/cancel`, {});
+    } catch {
+      abort.current?.abort();
+    }
+  }, [id]);
+
+  async function chooseModel(model: string) {
+    const isDefault = models.find((m) => m.id === model)?.default;
+    const saved = await patch<Chat>(`/chats/${id}`, { model: isDefault ? null : model });
+    setChat((c) => c && { ...c, model: saved.model });
+    setModel(model);
+  }
 
   // load the conversation; a question from the start page is asked right away
   useEffect(() => {
@@ -94,10 +172,15 @@ export function ChatRoom() {
         if (cancelled) return;
         setChat(c);
         setMessages(m);
-        const pending = sessionStorage.getItem(PENDING + id);
-        if (pending) {
+        if (c.pending) {
+          // a tool was waiting for a yes or no when the page was left
+          setDraft({ ...EMPTY, content: c.pending.text });
+          setPending(c.pending);
+        }
+        const question = sessionStorage.getItem(PENDING + id);
+        if (question) {
           sessionStorage.removeItem(PENDING + id);
-          void send(pending);
+          void send(question);
         }
       } catch (e) {
         if (!cancelled && e instanceof ApiError && e.status === 404) router.replace("/");
@@ -110,16 +193,26 @@ export function ChatRoom() {
 
   useEffect(() => {
     if (stick.current) bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, draft]);
+  }, [messages, draft, pending]);
 
   useEffect(() => () => abort.current?.abort(), []);
 
-  const answering = draft !== null && !draft.error;
+  const project = projects.find((p) => p.id === chat?.project_id);
+  const lastAnswer = messages?.findLast((m) => m.role === "assistant");
+  const canRetry = !streaming && !pending && messages?.at(-1) !== undefined;
 
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 px-3">
         <SidebarTrigger className="md:hidden" />
+        {project && (
+          <>
+            <Link href={`/projeto/${project.id}`} className="truncate text-sm text-muted-foreground hover:text-foreground">
+              {project.name}
+            </Link>
+            <span className="text-sm text-muted-foreground">/</span>
+          </>
+        )}
         <h1 className="truncate text-sm font-medium text-foreground/90">{chat?.title ?? ""}</h1>
       </header>
 
@@ -140,24 +233,42 @@ export function ChatRoom() {
             m.role === "user" ? (
               <UserMessage key={m.id} content={m.content} voice={m.voice} />
             ) : (
-              <Answer key={m.id} content={m.content} sources={m.sources} voice={m.voice} />
+              <Answer
+                key={m.id}
+                content={m.content}
+                sources={m.sources}
+                tools={m.tool_calls}
+                voice={m.voice}
+                onRetry={canRetry && !draft && m === lastAnswer && m === messages.at(-1) && !m.voice ? retry : undefined}
+              />
             ),
           )}
           {draft && (
             <div className="flex gap-3">
               <Ring
                 size={44}
-                state={draft.error ? "idle" : draft.content ? "speaking" : "thinking"}
+                state={draft.error || pending ? "idle" : draft.content ? "speaking" : "thinking"}
                 pulse={draft.pulse}
                 className="-mt-1.5 -ml-2 shrink-0"
               />
               <div className="min-w-0 flex-1">
+                <ToolChips tools={draft.tools} />
                 {draft.content ? (
                   <Markdown content={draft.content} />
                 ) : (
-                  !draft.error && <p className="pt-1.5 text-sm text-muted-foreground">A pensar...</p>
+                  !draft.error && !pending && <p className="pt-1.5 text-sm text-muted-foreground">A pensar...</p>
                 )}
-                {draft.error && <p className="mt-2 text-sm text-destructive">{draft.error}</p>}
+                {pending && <ConfirmCard pending={pending} busy={streaming} onAnswer={confirm} />}
+                {draft.error && (
+                  <div className="mt-2 flex items-center gap-3">
+                    <p className="text-sm text-destructive">{draft.error}</p>
+                    {canRetry && (
+                      <button onClick={retry} className="text-sm text-muted-foreground underline hover:text-foreground">
+                        Tentar outra vez
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -178,10 +289,12 @@ export function ChatRoom() {
           {voice.error && <p className="mb-2 text-center text-sm text-destructive">{voice.error}</p>}
           <Composer
             voice={voice}
-            onSend={send}
-            busy={answering || messages === null}
-            onStop={() => abort.current?.abort()}
-            placeholder="Responder ao Jarvis..."
+            onSend={(q) => void send(q)}
+            busy={streaming || messages === null}
+            onStop={() => void stop()}
+            placeholder={pending ? "Responde primeiro ao pedido de confirmação..." : "Responder ao Jarvis..."}
+            model={chat ? (chat.model ?? models.find((m) => m.default)?.id) : undefined}
+            onModel={(m) => void chooseModel(m)}
           />
           <p className="mt-2 text-center text-xs text-muted-foreground">
             O Jarvis pode enganar-se. Confirma o que for importante.
@@ -192,16 +305,6 @@ export function ChatRoom() {
   );
 }
 
-/** "said, not written" */
-function VoiceMark() {
-  return (
-    <span title="Dito por voz" className="flex items-center gap-1 text-xs text-muted-foreground">
-      <Mic className="size-3" />
-      por voz
-    </span>
-  );
-}
-
 function UserMessage({ content, voice }: { content: string; voice?: boolean }) {
   return (
     <div className="flex items-end justify-end gap-2">
@@ -209,35 +312,6 @@ function UserMessage({ content, voice }: { content: string; voice?: boolean }) {
       <div className="max-w-[85%] rounded-2xl bg-secondary px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">
         {content}
       </div>
-    </div>
-  );
-}
-
-function Answer({ content, sources, voice }: { content: string; sources: Source[]; voice?: boolean }) {
-  return (
-    <div className="text-[15px]">
-      {voice && (
-        <div className="mb-1">
-          <VoiceMark />
-        </div>
-      )}
-      <Markdown content={content} />
-      {sources.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {sources.slice(0, 6).map((s) => (
-            <a
-              key={s.url}
-              href={s.url}
-              target="_blank"
-              rel="noreferrer"
-              className="flex max-w-56 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:border-brand/40 hover:text-foreground"
-            >
-              <Globe className="size-3 shrink-0" />
-              <span className="truncate">{s.title}</span>
-            </a>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -17,14 +17,19 @@ from google import genai
 from google.genai import errors
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.agents import loop
 from src.agents.context import conversation_so_far
+from src.agents.enums import Channel
+from src.agents.memory import relevant_facts
+from src.agents.repositories import PersonaRepository
+from src.agents.tools import ToolContext, gemini_live_declarations
 from src.chats.repositories import ChatRepository
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
 from src.core.exceptions import NotConfiguredException, NotFoundException, UpstreamException
 from src.identity.models import User
 from src.voice import prompts
-from src.voice.schemas import VoiceTokenResponse
+from src.voice.schemas import RunVoiceToolRequest, VoiceTokenResponse, VoiceToolResponse
 from src.voice.tools import END_CONVERSATION, STAGE_TOOLS
 
 SESSION_TTL = dt.timedelta(minutes=30)  # messages can flow this long on one token
@@ -78,6 +83,7 @@ async def make_token(settings: Settings, config: dict) -> VoiceTokenResponse:
 
 class VoiceService:
     def __init__(self, db: AsyncSession, settings: Settings):
+        self.db = db
         self.settings = settings
         self.chats = ChatRepository(db)
 
@@ -92,16 +98,34 @@ class VoiceService:
         """For the web app: no access to anyone's computer, so no stage tools; it knows
         who is talking, can search the web and, started inside a conversation, knows
         what was said in it."""
-        context = ""
+        context, question = "", ""
         if chat_id:
             chat = await self.chats.get_owned(chat_id, user.id)
             if not chat:
                 raise NotFoundException("conversa não encontrada")
             messages = await self.chats.messages(chat.id)
             context = conversation_so_far(chat.summary, messages[chat.summarized :])
-        instruction = prompts.web_instruction(self.settings, user.full_name, context)
-        tools = [{"function_declarations": [END_CONVERSATION]}, {"google_search": {}}]
+            question = messages[-1].content if messages else ""
+        persona = await PersonaRepository(self.db).active()
+        facts = await relevant_facts(self.db, self.settings, user.id, question)
+        await self.db.commit()
+        instruction = prompts.web_instruction(
+            self.settings,
+            user.full_name,
+            context,
+            rules=persona.rules if persona else "",
+            facts=[f.content for f in facts],
+        )
+        declarations = [END_CONVERSATION, *gemini_live_declarations()]
+        tools = [{"function_declarations": declarations}, {"google_search": {}}]
         return await make_token(self.settings, live_config(self.settings, instruction, tools))
+
+    async def run_tool(self, user: User, body: RunVoiceToolRequest) -> VoiceToolResponse:
+        """A tool the voice model asked for in the web app: run and recorded here, like text."""
+        if body.chat_id and not await self.chats.get_owned(body.chat_id, user.id):
+            raise NotFoundException("conversa não encontrada")
+        ctx = ToolContext(self.settings, user.id, body.chat_id, Channel.VOICE)
+        return VoiceToolResponse(result=await loop.run_voice_tool(ctx, body.name, body.args))
 
 
 def get_voice_service(db: DbSession, settings: SettingsDep) -> VoiceService:

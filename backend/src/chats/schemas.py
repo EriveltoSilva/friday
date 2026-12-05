@@ -1,7 +1,17 @@
 import datetime as dt
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class PendingConfirmation(BaseModel):
+    """An irreversible tool waiting for the user's yes or no."""
+
+    tool_call_id: uuid.UUID
+    name: str
+    label: str
+    text: str  # what the answer had said before it stopped to ask
 
 
 class ChatResponse(BaseModel):
@@ -11,8 +21,10 @@ class ChatResponse(BaseModel):
     title: str
     pinned: bool
     project_id: uuid.UUID | None
+    model: str | None  # None: the default model
     created_at: dt.datetime
     updated_at: dt.datetime
+    pending: PendingConfirmation | None = None  # only in GET /chats/{id}
 
 
 class MessageResponse(BaseModel):
@@ -26,6 +38,7 @@ class MessageResponse(BaseModel):
     model: str | None
     tokens: int | None
     ms: int | None
+    tool_calls: list[dict]  # [{"name", "status", "label"}]
     created_at: dt.datetime
 
 
@@ -36,16 +49,31 @@ class ChatQuery(BaseModel):
 class CreateChatRequest(BaseModel):
     title: str | None = Field(None, max_length=200)
     project_id: uuid.UUID | None = None
+    model: str | None = Field(None, max_length=64)
 
 
 class PatchChatRequest(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=200)
     pinned: bool | None = None
     project_id: uuid.UUID | None = None  # sent as null: the conversation leaves its project
+    model: str | None = Field(None, max_length=64)  # sent as null: back to the default model
+
+
+IfBusy = Literal["queue", "cancel", "reject"]
 
 
 class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=100_000)
+    # while a previous answer is still running: wait for it, stop it, or give up (409)
+    if_busy: IfBusy = "queue"
+
+
+class RetryAnswerRequest(BaseModel):
+    if_busy: IfBusy = "queue"
+
+
+class ConfirmToolCallRequest(BaseModel):
+    approve: bool
 
 
 class SaveVoiceTurnRequest(BaseModel):
@@ -62,4 +90,5 @@ class ChatModelResponse(BaseModel):
     id: str
     name: str
     description: str
-    available: bool
+    available: bool  # its provider's key is set on the server
+    default: bool  # what a conversation uses until it chooses
