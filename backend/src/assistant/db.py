@@ -101,6 +101,8 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text)
     # web pages the answer was grounded on: [{"title", "url"}]
     sources: Mapped[list] = mapped_column(JSONB, default=list)
+    # said in a voice conversation (its transcription), not typed
+    voice: Mapped[bool] = mapped_column(default=False, server_default=false())
     # answers only: which model wrote it, tokens it cost, how long it took
     model: Mapped[str | None] = mapped_column(String(64))
     tokens: Mapped[int | None] = mapped_column()

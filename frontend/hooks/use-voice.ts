@@ -10,6 +10,10 @@
  *
  * `presence` is a ref (it changes ~30x a second, for the ring's canvas);
  * `state` and `captions` are React state, for the rest of the page.
+ *
+ * Options: `chatId` gives the assistant that conversation as context (the
+ * backend puts it in the token); `onTurn` gets every finished turn, to save
+ * it in the history. The turns are handed over one at a time, in order.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -25,6 +29,8 @@ export interface Voice {
   error: string;
   presence: React.RefObject<Presence | null>;
   toggle: () => void;
+  /** Resolves once every turn so far has been handed to onTurn (and saved). */
+  saving: () => Promise<void>;
 }
 
 /** Gemini's reasons, in words for the user. */
@@ -36,17 +42,38 @@ function explain(reason: string): string {
   return reason;
 }
 
-export function useVoice(): Voice {
+interface Options {
+  chatId?: string;
+  onTurn?: (user: string, assistant: string) => Promise<void>;
+}
+
+export function useVoice({ chatId, onTurn }: Options = {}): Voice {
   const [status, setStatus] = useState<LiveStatus>("off");
   const [state, setState] = useState<PresenceState | null>(null);
   const [captions, setCaptions] = useState({ user: "", assistant: "" });
   const [error, setError] = useState("");
   const presence = useRef<Presence | null>(null);
   const live = useRef<LiveVoice | null>(null);
+  const options = useRef<Options>({});
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    options.current = { chatId, onTurn };
+  }, [chatId, onTurn]);
 
   useEffect(() => {
     const v = new LiveVoice({
-      getToken: () => post<{ token: string; model: string }>("/voice/web-token", {}),
+      getToken: () =>
+        post<{ token: string; model: string }>("/voice/web-token", { chat_id: options.current.chatId ?? null }),
+      onTurn: (user, assistant) => {
+        queue.current = queue.current.then(async () => {
+          try {
+            await options.current.onTurn?.(user, assistant);
+          } catch {
+            setError("Não consegui guardar a conversa de voz no histórico.");
+          }
+        });
+      },
       onPresence: (p) => {
         presence.current = p;
         setState(p?.state ?? null); // React skips the render when it didn't change
@@ -72,5 +99,7 @@ export function useVoice(): Voice {
     else v.stop();
   }, []);
 
-  return { status, state, captions, error, presence, toggle };
+  const saving = useCallback(() => queue.current, []);
+
+  return { status, state, captions, error, presence, toggle, saving };
 }

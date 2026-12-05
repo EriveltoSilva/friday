@@ -37,7 +37,14 @@ export interface Message {
   model?: string | null;
   tokens?: number | null;
   ms?: number | null;
+  voice?: boolean; // said in a voice conversation
   created_at?: string;
+}
+
+/** What POST /chats/{id}/voice gives back: the turn as saved, and the title. */
+export interface VoiceSaved {
+  messages: Message[];
+  title: string;
 }
 
 /** What POST /chats/{id}/messages streams back. */

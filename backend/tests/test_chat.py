@@ -1,6 +1,7 @@
 """Accounts and conversations, against a real PostgreSQL (the jarvis_test database
 of docker compose) and a fake Gemini. Skipped when the database isn't up."""
 
+import datetime as dt
 import json
 import os
 
@@ -331,3 +332,73 @@ def test_web_voice_token_needs_login(settings):
     auth = signup(client)
     settings.gemini_api_key = None
     assert client.post("/voice/web-token", headers=auth).status_code == 501
+
+
+def test_voice_turns_are_saved(settings, gemini):
+    client = TestClient(app)
+    auth = signup(client)
+    chat_id = client.post("/chats", headers=auth, json={}).json()["id"]
+
+    r = client.post(
+        f"/chats/{chat_id}/voice",
+        headers=auth,
+        json={"user": "Que horas são?", "assistant": "São três."},
+    )
+    assert r.status_code == 201
+    body = r.json()
+    assert body["title"] == "Saudação inicial"  # the first turn names the conversation
+    assert [(m["role"], m["voice"], m["model"]) for m in body["messages"]] == [
+        ("user", True, None),
+        ("assistant", True, settings.voice_model),
+    ]
+
+    # the assistant can speak unasked (empty user); typed messages carry on after
+    client.post(
+        f"/chats/{chat_id}/voice",
+        headers=auth,
+        json={"user": "", "assistant": "Mais alguma coisa?"},
+    )
+    client.post(f"/chats/{chat_id}/messages", headers=auth, json={"content": "Escrito"})
+    messages = client.get(f"/chats/{chat_id}/messages", headers=auth).json()
+    assert [(m["role"], m["voice"]) for m in messages] == [
+        ("user", True),
+        ("assistant", True),
+        ("assistant", True),
+        ("user", False),
+        ("assistant", False),
+    ]
+    # ...and the text model got the voice turns as history
+    assert [h["text"] for h in gemini["stream"][-1]["history"]][:2] == [
+        "Que horas são?",
+        "São três.",
+    ]
+
+    rui = signup(client, username="rui", email="rui@empresa.ao")
+    r = client.post(f"/chats/{chat_id}/voice", headers=rui, json={"user": "x", "assistant": "y"})
+    assert r.status_code == 404
+
+
+def test_web_voice_token_knows_the_conversation(settings, gemini, monkeypatch):
+    from assistant import voice
+
+    seen = {}
+    monkeypatch.setattr(
+        voice,
+        "make_token",
+        lambda s, config: (
+            seen.update(config)
+            or voice.Token(token="t", model="m", expires=dt.datetime.now(dt.UTC))
+        ),
+    )
+    client = TestClient(app)
+    auth = signup(client)
+    chat_id = client.post("/chats", headers=auth, json={}).json()["id"]
+    client.post(
+        f"/chats/{chat_id}/messages", headers=auth, json={"content": "O meu gato chama-se Tico"}
+    )
+
+    assert client.post("/voice/web-token", headers=auth, json={}).status_code == 200
+    assert "Ana Silva" in seen["system_instruction"] and "Tico" not in seen["system_instruction"]
+    client.post("/voice/web-token", headers=auth, json={"chat_id": chat_id})
+    assert "O meu gato chama-se Tico" in seen["system_instruction"]
+    assert {"google_search": {}} in seen["tools"]

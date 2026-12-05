@@ -7,10 +7,12 @@
  * travels in sessionStorage and the chat page asks it (so the answer
  * streams there). Speaking: the microphone starts a voice conversation
  * right here; the ring hears and speaks, and what is said shows below it.
+ * The first turn creates a conversation and every turn is saved in it;
+ * when the voice ends, that conversation opens.
  */
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
@@ -18,7 +20,7 @@ import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
 import { useVoice } from "@/hooks/use-voice";
-import { type Chat, PENDING, post } from "@/lib/api";
+import { type Chat, PENDING, post, type VoiceSaved } from "@/lib/api";
 
 function greeting(name: string): string {
   const h = new Date().getHours();
@@ -27,9 +29,31 @@ function greeting(name: string): string {
 }
 
 export function Home() {
-  const { session, reloadChats } = useApp();
+  const { session, reloadChats, touchChat } = useApp();
   const router = useRouter();
-  const voice = useVoice();
+  const spoken = useRef<string | null>(null); // the conversation the voice is saved in
+
+  const saveTurn = useCallback(
+    async (user: string, assistant: string) => {
+      const first = !spoken.current;
+      if (first) spoken.current = (await post<Chat>("/chats", {})).id;
+      const id = spoken.current!;
+      const saved = await post<VoiceSaved>(`/chats/${id}/voice`, { user, assistant });
+      if (first) void reloadChats();
+      else touchChat({ id, title: saved.title });
+    },
+    [reloadChats, touchChat],
+  );
+  const voice = useVoice({ onTurn: saveTurn });
+  const { status, saving } = voice;
+
+  // the voice ended: open what was said, as a conversation
+  useEffect(() => {
+    if (status !== "off") return;
+    void saving().then(() => {
+      if (spoken.current) router.push(`/chat/${spoken.current}`);
+    });
+  }, [status, saving, router]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const talking = voice.status !== "off";

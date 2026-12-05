@@ -5,9 +5,11 @@
  *
  * While the assistant answers, the ring beside the answer thinks (nothing
  * yet) and then speaks (a pulse for every piece of text that arrives).
+ * A voice conversation here knows the conversation so far, and every turn
+ * of it is saved and shows up in the list, marked with a microphone.
  */
 
-import { Globe } from "lucide-react";
+import { Globe, Mic } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -18,7 +20,7 @@ import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
 import { useVoice } from "@/hooks/use-voice";
-import { ApiError, api, ask, type Chat, type Message, PENDING, type Source } from "@/lib/api";
+import { ApiError, api, ask, type Chat, type Message, PENDING, post, type Source, type VoiceSaved } from "@/lib/api";
 
 interface Draft {
   content: string;
@@ -36,7 +38,17 @@ export function ChatRoom() {
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // follow the answer unless the user scrolled up
-  const voice = useVoice();
+  const saveTurn = useCallback(
+    async (user: string, assistant: string) => {
+      const saved = await post<VoiceSaved>(`/chats/${id}/voice`, { user, assistant });
+      stick.current = true;
+      setMessages((m) => [...(m ?? []), ...saved.messages]);
+      setChat((c) => c && { ...c, title: saved.title });
+      touchChat({ id, title: saved.title });
+    },
+    [id, touchChat],
+  );
+  const voice = useVoice({ chatId: id, onTurn: saveTurn });
 
   const send = useCallback(
     async (question: string) => {
@@ -126,9 +138,9 @@ export function ChatRoom() {
           )}
           {messages?.map((m) =>
             m.role === "user" ? (
-              <UserMessage key={m.id} content={m.content} />
+              <UserMessage key={m.id} content={m.content} voice={m.voice} />
             ) : (
-              <Answer key={m.id} content={m.content} sources={m.sources} />
+              <Answer key={m.id} content={m.content} sources={m.sources} voice={m.voice} />
             ),
           )}
           {draft && (
@@ -180,9 +192,20 @@ export function ChatRoom() {
   );
 }
 
-function UserMessage({ content }: { content: string }) {
+/** "said, not written" */
+function VoiceMark() {
   return (
-    <div className="flex justify-end">
+    <span title="Dito por voz" className="flex items-center gap-1 text-xs text-muted-foreground">
+      <Mic className="size-3" />
+      por voz
+    </span>
+  );
+}
+
+function UserMessage({ content, voice }: { content: string; voice?: boolean }) {
+  return (
+    <div className="flex items-end justify-end gap-2">
+      {voice && <VoiceMark />}
       <div className="max-w-[85%] rounded-2xl bg-secondary px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">
         {content}
       </div>
@@ -190,9 +213,14 @@ function UserMessage({ content }: { content: string }) {
   );
 }
 
-function Answer({ content, sources }: { content: string; sources: Source[] }) {
+function Answer({ content, sources, voice }: { content: string; sources: Source[]; voice?: boolean }) {
   return (
     <div className="text-[15px]">
+      {voice && (
+        <div className="mb-1">
+          <VoiceMark />
+        </div>
+      )}
       <Markdown content={content} />
       {sources.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">

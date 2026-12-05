@@ -13,6 +13,8 @@ POST   /chats/{id}/messages {content}
          data: {"type": "done", "message": {...}, "title": "..."}
          data: {"type": "error", "detail": "..."}
        (409 while the previous question is still being answered)
+POST   /chats/{id}/voice    {user, assistant}
+       save a turn of a voice conversation (its transcription) -> {messages, title}
 
 Context is managed here, not by the browser: each question goes to Gemini
 with the persona, who is asking, a summary of the old part of the
@@ -35,7 +37,7 @@ from functools import lru_cache
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from google import genai
 from google.genai import types
@@ -104,6 +106,7 @@ class MessageOut(BaseModel):
     role: str
     content: str
     sources: list[dict]
+    voice: bool
     model: str | None
     tokens: int | None
     ms: int | None
@@ -123,6 +126,16 @@ class Ask(BaseModel):
     content: str = Field(min_length=1, max_length=100_000)
 
 
+class VoiceTurn(BaseModel):
+    user: str = Field("", max_length=50_000)  # empty when the assistant spoke unasked
+    assistant: str = Field(min_length=1, max_length=100_000)
+
+
+class VoiceSaved(BaseModel):
+    messages: list["MessageOut"]
+    title: str
+
+
 def chat_out(c: Chat) -> ChatOut:
     return ChatOut(
         id=c.id, title=c.title, pinned=c.pinned, created_at=c.created_at, updated_at=c.updated_at
@@ -135,6 +148,7 @@ def message_out(m: Message) -> MessageOut:
         role=m.role,
         content=m.content,
         sources=m.sources or [],
+        voice=m.voice,
         model=m.model,
         tokens=m.tokens,
         ms=m.ms,
@@ -326,6 +340,27 @@ def build_context(
     return system, history
 
 
+def voice_context(chat: Chat, db: Session, limit: int = 8000) -> str:
+    """The conversation so far, for a voice session started inside it."""
+    messages = db.scalars(
+        select(Message).where(Message.chat_id == chat.id).order_by(Message.seq)
+    ).all()
+    lines: list[str] = []
+    total = 0
+    for m in reversed(messages[chat.summarized :]):
+        line = f"{'Utilizador' if m.role == 'user' else 'Tu'}: {m.content[:2000]}"
+        total += len(line)
+        if total > limit:
+            break
+        lines.append(line)
+    text = ""
+    if chat.summary:
+        text += f"Resumo do início:\n{chat.summary}\n\n"
+    if lines:
+        text += "Últimas mensagens:\n" + "\n\n".join(reversed(lines))
+    return text
+
+
 def make_title(settings: Settings, question: str, answer: str) -> str:
     try:
         title = complete(
@@ -446,6 +481,46 @@ def list_messages(chat_id: uuid.UUID, user: CurrentUser, db: DB) -> list[Message
         select(Message).where(Message.chat_id == chat.id).order_by(Message.seq)
     ).all()
     return [message_out(m) for m in messages]
+
+
+@router.post("/{chat_id}/voice", status_code=201)
+def save_voice_turn(
+    chat_id: uuid.UUID,
+    body: VoiceTurn,
+    user: CurrentUser,
+    settings: Config,
+    db: DB,
+    background: BackgroundTasks,
+) -> VoiceSaved:
+    """A turn of a voice conversation, as the browser heard it: saved like typed messages."""
+    chat = own_chat(db, user, chat_id)
+    seq = (
+        db.scalar(select(func.count()).select_from(Message).where(Message.chat_id == chat.id)) or 0
+    )
+    said, answer = body.user.strip(), body.assistant.strip()
+    saved = []
+    if said:
+        saved.append(Message(chat_id=chat.id, seq=seq, role="user", content=said, voice=True))
+    saved.append(
+        Message(
+            chat_id=chat.id,
+            seq=seq + len(saved),
+            role="assistant",
+            content=answer,
+            voice=True,
+            model=settings.voice_model,
+        )
+    )
+    db.add_all(saved)
+    if seq == 0 and chat.title == DEFAULT_TITLE:
+        chat.title = make_title(settings, said or answer, answer)
+    chat.updated_at = dt.datetime.now(dt.UTC)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        raise HTTPException(409, "a conversa mudou entretanto; tenta outra vez") from e
+    background.add_task(fold_old_messages, chat.id, settings)
+    return VoiceSaved(messages=[message_out(m) for m in saved], title=chat.title)
 
 
 @router.post("/{chat_id}/messages")

@@ -36,6 +36,8 @@ export interface LiveHooks {
   getToken: () => Promise<{ token: string; model: string }>;
   onPresence: (p: Presence | null) => void; // null = not in a conversation
   onCaption: (who: "user" | "assistant", text: string) => void;
+  /** A turn ended (answered, interrupted or the conversation stopped): what was said, for the history. */
+  onTurn?: (user: string, assistant: string) => void;
   onTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
   onStatus: (status: LiveStatus, detail?: string) => void;
 }
@@ -87,6 +89,7 @@ export class LiveVoice {
   private pending: string | null = null; // a request made before the session was open
   private captions = { user: "", assistant: "" };
   private turnOpen = { user: false, assistant: false };
+  private saved = { user: true, assistant: true }; // already handed to onTurn
 
   constructor(private readonly hooks: LiveHooks) {}
 
@@ -96,6 +99,7 @@ export class LiveVoice {
     this.endAfterTurn = false;
     this.endReady = false;
     this.handle = null;
+    this.saved = { user: true, assistant: true };
     this.setStatus("connecting");
     try {
       await this.openAudio();
@@ -129,6 +133,7 @@ export class LiveVoice {
   stop(reason?: string): void {
     this.stopping = true;
     this.pending = null;
+    this.saveTurn(); // what was said before stopping still counts
     this.generation++;
     window.clearInterval(this.ticker);
     this.session?.close();
@@ -280,6 +285,7 @@ export class LiveVoice {
     if (!sc) return;
     if (sc.interrupted) {
       this.flushPlayback();
+      this.saveTurn(); // the answer up to where you cut in
       this.endTurn("assistant");
     }
     if (sc.inputTranscription?.text) {
@@ -303,6 +309,7 @@ export class LiveVoice {
       if (this.endAfterTurn) this.endReady = true;
       this.endTurn("user");
       this.endTurn("assistant");
+      this.saveTurn();
     }
   }
 
@@ -360,10 +367,20 @@ export class LiveVoice {
     if (!this.turnOpen[who]) {
       this.captions[who] = "";
       this.turnOpen[who] = true;
+      this.saved[who] = false;
       if (who === "user") this.hooks.onCaption("assistant", ""); // a new question: the old answer goes
     }
     this.captions[who] += piece;
     this.hooks.onCaption(who, this.captions[who].trim());
+  }
+
+  /** Hand the turn to onTurn once there is an answer (the question alone waits for it). */
+  private saveTurn(): void {
+    const assistant = this.captions.assistant.trim();
+    if (!assistant || this.saved.assistant) return;
+    const user = this.saved.user ? "" : this.captions.user.trim();
+    this.saved = { user: true, assistant: true };
+    this.hooks.onTurn?.(user, assistant);
   }
 
   private endTurn(who: "user" | "assistant"): void {

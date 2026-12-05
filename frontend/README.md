@@ -31,7 +31,11 @@ Na caixa da pergunta:
   O backend dá um token de uso único (`/voice/web-token`), com a persona e o nome de quem fala
   lá dentro, e o browser fala diretamente com o Gemini. No início, o anel grande ouve e fala com a
   voz verdadeira, e as legendas aparecem por baixo dele. Na conversa, aparece um painel por cima
-  da caixa;
+  da caixa.
+  O que se diz fica no histórico: cada volta (o que disseste e a resposta, mesmo cortada a meio) é
+  guardada com `POST /chats/{id}/voice` e aparece na conversa marcada "por voz". No início, a
+  primeira volta cria a conversa e, quando a voz acaba, a conversa abre. Numa conversa, o token
+  leva o resumo e as últimas mensagens, para o Jarvis saber do que se estava a falar;
 - o **modelo** mostra o que está em uso; os outros aparecem com cadeado até haver escolha por
   conversa.
 

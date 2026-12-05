@@ -15,20 +15,25 @@ Two kinds of token:
                           show cards and drive the keyboard, carried out by the
                           stage; names match the `tools` switch in its engine.ts
   POST /voice/web-token   the web app (login required): no access to anyone's
-                          computer, so no stage tools; it knows who is talking
-                          and can search the web
+    {chat_id?}            computer, so no stage tools; it knows who is talking,
+                          can search the web and, started inside a conversation,
+                          knows what was said in it (chat.voice_context)
 """
 
 import datetime as dt
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from google import genai
 from google.genai import errors
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from assistant.auth import CurrentUser
+from assistant.chat import own_chat, voice_context
 from assistant.config import Settings, get_settings
+from assistant.db import get_db
 from assistant.files import find_places
 
 router = APIRouter(prefix="/voice", tags=["voice"])
@@ -118,13 +123,19 @@ def system_instruction(settings: Settings) -> str:
     )
 
 
-def web_instruction(settings: Settings, user_name: str) -> str:
+def web_instruction(settings: Settings, user_name: str, context: str = "") -> str:
     today = dt.datetime.now().strftime("%d/%m/%Y")
+    if context:
+        context = (
+            "\n\n## Esta conversa até agora (por escrito ou por voz)\n"
+            f"{context}\n\nContinua a partir daqui; não repitas o que já foi dito."
+        )
     return (
         f"{persona(settings)}\n\n"
         f"Estás a falar com {user_name}, pela app web do assistente. Hoje é {today}.\n"
         "Não tens acesso ao computador do utilizador nem aos ficheiros dele. Se a pergunta "
         "precisar de informação atual (notícias, preços, tempo, datas), pesquisa na web."
+        f"{context}"
     )
 
 
@@ -160,15 +171,23 @@ def create_token(settings: Annotated[Settings, Depends(get_settings)]) -> Token:
     return make_token(settings, live_config(settings))
 
 
+class WebTokenRequest(BaseModel):
+    chat_id: uuid.UUID | None = None  # the conversation the voice continues
+
+
 @router.post("/web-token")
 def create_web_token(
-    user: CurrentUser, settings: Annotated[Settings, Depends(get_settings)]
+    user: CurrentUser,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
+    body: WebTokenRequest | None = None,
 ) -> Token:
-    """For the web app: who is talking, web search, and only the tool to say goodbye."""
+    """For the web app: who is talking, the conversation so far, web search, goodbye."""
+    chat_id = body.chat_id if body else None
+    context = voice_context(own_chat(db, user, chat_id), db) if chat_id else ""
     tools = [{"function_declarations": [END_CONVERSATION]}, {"google_search": {}}]
-    return make_token(
-        settings, live_config(settings, web_instruction(settings, user.full_name), tools)
-    )
+    instruction = web_instruction(settings, user.full_name, context)
+    return make_token(settings, live_config(settings, instruction, tools))
 
 
 def make_token(settings: Settings, config: dict) -> Token:

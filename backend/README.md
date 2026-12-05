@@ -41,7 +41,8 @@ Depois de mudar um modelo em `db.py`: `uv run alembic revision --autogenerate -m
 | `GET /chats/{id}/messages` | as mensagens, por ordem |
 | `POST /chats/{id}/messages` `{content}` | perguntar: a resposta chega em SSE (`delta`, `done`, `error`) |
 | `GET /chats/models` | os modelos para escolher (por agora só o que está em uso está disponível) |
-| `POST /voice/web-token` | token de uso único para a conversa de voz da app web (precisa de sessão) |
+| `POST /chats/{id}/voice` `{user, assistant}` | guardar uma volta da conversa de voz (as mensagens ficam com `voice: true`) |
+| `POST /voice/web-token` `{chat_id?}` | token de uso único para a conversa de voz da app web (precisa de sessão); com `chat_id`, o Jarvis recebe o resumo e as últimas mensagens dessa conversa |
 
 O token é um JWT que vai em `Authorization: Bearer ...`. O contexto é gerido aqui, não no
 browser: cada pergunta segue com a persona, o nome de quem pergunta, a data, um resumo da parte
