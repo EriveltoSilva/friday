@@ -1,24 +1,67 @@
 # Assistant backend
 
-Servidor FastAPI do assistente. Por agora serve a interface de mãos do
-barehands (`stage.html`) e dá ao assistente um rosto (o anel) e mãos (o board).
+Servidor FastAPI do assistente. Para a app web: contas, conversas guardadas e o chat com o
+Gemini em streaming. Para o palco: o rosto (o anel), as mãos (o board), as notas e a voz.
 
 ## Correr
 
 ```bash
+docker compose up -d                 # PostgreSQL em 127.0.0.1:5433
 cp config.example.json config.json   # nome, pastas de notas, media
 uv sync
-uv run assistant                     # abre http://127.0.0.1:8794/stage.html no Chrome
+uv run assistant                     # aplica as migrações e arranca; API em /docs
 ```
 
-Testes: `uv run pytest` · Lint: `uv run ruff check src tests` · API: http://127.0.0.1:8794/docs
+No `.env` (nunca vai para o git):
+
+```bash
+GEMINI_API_KEY=...                   # voz; e o chat, se não houver DeepSeek
+DEEPSEEK_API_KEY=...                 # opcional: o chat passa a usar a DeepSeek (para desenvolver)
+JWT_SECRET=...                       # assina os logins: python -c "import secrets; print(secrets.token_urlsafe(48))"
+ASSISTANT_ADMIN_USERNAME=...         # opcional: conta de administrador criada no arranque
+ASSISTANT_ADMIN_EMAIL=...
+ASSISTANT_ADMIN_PASSWORD=...
+ASSISTANT_SIGNUP_DOMAINS='["empresa.ao"]'  # opcional: só estes emails criam conta
+```
+
+Testes: `uv run pytest` (os de conversas usam a base `jarvis_test` do docker; sem ela são saltados)
+· Lint: `uv run ruff check src tests`
+
+Depois de mudar um modelo em `db.py`: `uv run alembic revision --autogenerate -m "o que mudou"`.
+
+## Conversas
+
+| Rota | O quê |
+|---|---|
+| `POST /auth/signup` `{username, email, full_name, password}` | criar conta → `{access_token}` |
+| `POST /auth/token` `{username, password}` | entrar, com o username ou o email → `{access_token}` |
+| `GET /auth/me` · `PUT /auth/me/password` | quem sou · mudar a palavra-passe |
+| `GET/POST /chats` | as minhas conversas (mais recentes primeiro) · nova conversa |
+| `GET/PATCH/DELETE /chats/{id}` | uma conversa · mudar `title`/`pinned` · apagar |
+| `GET /chats/{id}/messages` | as mensagens, por ordem |
+| `POST /chats/{id}/messages` `{content}` | perguntar: a resposta chega em SSE (`delta`, `done`, `error`) |
+
+O token é um JWT que vai em `Authorization: Bearer ...`. O contexto é gerido aqui, não no
+browser: cada pergunta segue com a persona, o nome de quem pergunta, a data, um resumo da parte
+antiga da conversa e as mensagens recentes que couberem em `chat_context_chars`. Quando uma
+conversa passa de `chat_fold_after` mensagens por resumir, as mais antigas são resumidas em
+segundo plano. A primeira resposta dá o título à conversa.
+
+Quem responde depende de `ASSISTANT_CHAT_PROVIDER`. Por omissão (`auto`) é a DeepSeek (`deepseek_model`,
+por omissão `deepseek-flash`) quando há `DEEPSEEK_API_KEY`, e o Gemini (`chat_model`) caso contrário.
+Só o Gemini pesquisa na web (Google Search), e as páginas usadas ficam guardadas na mensagem. A
+DeepSeek pensa antes de responder, e o anel mostra isso como "a pensar". A voz é sempre Gemini Live.
 
 ## Ficheiros
 
 | Ficheiro | O quê |
 |---|---|
-| `main.py` | a app: junta os routers, serve `stage.html` e `/config` |
+| `main.py` | a app: junta os routers, serve `stage.html` e `/config`; `run()` migra a base e arranca |
 | `config.py` | definições (`config.json` ou variáveis `ASSISTANT_*`) |
+| `db.py` | a base de dados: `User`, `Chat`, `Message`; sessões; `migrate()` |
+| `migrations/` | as migrações Alembic do esquema |
+| `auth.py` | `/auth/*`: contas, login (JWT, argon2), `CurrentUser` para as rotas protegidas |
+| `chat.py` | `/chats/*`: conversas, o chat com o Gemini em streaming, a gestão do contexto |
 | `presence.py` | `GET /presence`: estado do assistente lido de `data/state/` |
 | `notes.py` | `GET /tree`, `GET /note`: pastas de notas markdown |
 | `media.py` | `GET /props`, `GET /media/...`: imagens e modelos 3D |

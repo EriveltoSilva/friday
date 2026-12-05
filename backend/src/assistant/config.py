@@ -3,6 +3,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import (
@@ -45,7 +46,37 @@ class Settings(BaseSettings):
     voice_model: str = "gemini-4-live"
     voice_name: str = ""  # a prebuilt voice ("Kore", "Charon"...); "" = the model's default
     voice_language: str = "pt-PT"
-    # The assistant's personality, sent as the system instruction.
+    # Accounts and conversations (docker compose up -d starts it on 5433).
+    database_url: str = "postgresql+psycopg://jarvis:jarvis@127.0.0.1:5433/jarvis"
+    # Signs the login tokens. Set JWT_SECRET in .env: without it a random one is made
+    # at start-up, and everyone has to log in again after every restart.
+    jwt_secret: SecretStr | None = Field(
+        None, validation_alias=AliasChoices("JWT_SECRET", "ASSISTANT_JWT_SECRET")
+    )
+    jwt_days: int = 3
+    # Anyone can create an account on the login page (turn off once SSO arrives)...
+    allow_signup: bool = True
+    # ...with an email from one of these domains (["empresa.ao"]); [] = any email.
+    signup_domains: list[str] = []
+    # An admin account made at start-up if it doesn't exist yet (ASSISTANT_ADMIN_* in .env).
+    admin_username: str = ""
+    admin_email: str = ""
+    admin_password: SecretStr | None = None
+    admin_full_name: str = "Administrador"
+    # The text chat: who answers. "auto" = DeepSeek when DEEPSEEK_API_KEY is set
+    # (cheap, for development; no web search), Gemini otherwise.
+    chat_provider: Literal["auto", "gemini", "deepseek"] = "auto"
+    chat_model: str = "gemini-3.8-flash"
+    deepseek_api_key: SecretStr | None = Field(
+        None, validation_alias=AliasChoices("DEEPSEEK_API_KEY", "ASSISTANT_DEEPSEEK_API_KEY")
+    )
+    deepseek_model: str = "deepseek-flash"  # or deepseek-v4-pro
+    deepseek_url: str = "https://api.deepseek.com"
+    # How much of a conversation the model gets per answer.
+    chat_context_chars: int = 60_000  # recent messages sent with each question
+    chat_fold_after: int = 40  # more unsummarised messages than this: fold the old ones
+    chat_keep_recent: int = 20  # ...keeping this many as they are
+    # The voice persona (Gemini Live), sent as its system instruction.
     persona_file: Path = Path("../agent/CLAUDE.md")
     # Folder containing stage.html (the hand-tracked UI from barehands).
     frontend_dir: Path = Path("../barehands")

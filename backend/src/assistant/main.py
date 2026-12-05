@@ -1,6 +1,9 @@
 """The assistant's HTTP server.
 
-Run: `uv run assistant`, then open http://127.0.0.1:8794/stage.html in Chrome.
+Run: `docker compose up -d` (the database), then `uv run assistant`.
+
+The web app (frontend/) uses /auth and /chats; the stage, /presence, /tree,
+/media, /board and /voice the rest.
 """
 
 from typing import Annotated
@@ -9,10 +12,13 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
-from assistant import board, desktop, files, media, notes, presence, voice
+from assistant import auth, board, chat, desktop, files, media, notes, presence, voice
 from assistant.config import Settings, get_settings
+from assistant.db import migrate
 
 app = FastAPI(title="Assistant")
+app.include_router(auth.router)
+app.include_router(chat.router)
 app.include_router(presence.router)
 app.include_router(notes.router)
 app.include_router(media.router)
@@ -56,5 +62,7 @@ def get_config(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
 def run() -> None:
     settings = get_settings()
     settings.state_dir.mkdir(parents=True, exist_ok=True)
+    migrate()
+    auth.ensure_admin(settings)
     print(f"{settings.name} up: http://{settings.host}:{settings.port}/stage.html")
     uvicorn.run(app, host=settings.host, port=settings.port)
