@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# filled by scripts/vendor-mediapipe.sh on npm install
+public/mediapipe/

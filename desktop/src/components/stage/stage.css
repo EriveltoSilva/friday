@@ -1,0 +1,856 @@
+/*
+ * The stage's glass look. Global (not a CSS module) on purpose: the engine
+ * creates item elements imperatively and assigns these class names.
+ */
+
+.stage {
+  --teal: #8ff0e4;
+  --teal-rgb: 111, 229, 214;
+  --ink: #ecfffa;
+  --mono: "SF Mono", Menlo, ui-monospace, monospace;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  font-family: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  user-select: none; /* the mouse doubles as a hand: dragging must not select text */
+}
+
+.stage-camera {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* selfie view */
+}
+
+/* items live in a real 3D space: anything can rotate */
+.stage-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  perspective: 1200px;
+}
+
+.stage-cursors {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- cards */
+
+.stage .card,
+.stage .panel {
+  --ch: 0; /* charge glow, set by the engine */
+}
+
+.stage .card {
+  position: absolute;
+  width: 480px;
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: linear-gradient(168deg, rgba(70, 140, 130, 0.3), rgba(18, 48, 44, 0.18));
+  border: 1.5px solid rgba(140, 240, 225, 0.55);
+  box-shadow:
+    0 10px 44px rgba(0, 0, 0, 0.4),
+    0 0 26px rgba(var(--teal-rgb), 0.14),
+    inset 0 1px 0 rgba(210, 255, 248, 0.55),
+    inset 0 -14px 30px rgba(var(--teal-rgb), 0.05);
+  color: var(--ink);
+  user-select: none;
+  will-change: transform;
+  transform-origin: center center;
+}
+
+.stage .card h3 {
+  margin: 0 0 8px;
+  font: 19px var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--teal);
+  text-transform: uppercase;
+}
+
+.stage .card p {
+  margin: 0;
+  white-space: pre-line; /* the assistant's cards list one point per line */
+  font-size: 17px;
+  line-height: 1.45;
+  color: #dcf5ee;
+  text-shadow: 0 1px 3px rgba(3, 18, 16, 0.55);
+}
+
+.stage .card p:empty {
+  display: none;
+}
+
+.stage .card.grabbed,
+.stage .panel.grabbed {
+  border-color: var(--teal);
+  box-shadow:
+    0 12px 60px rgba(0, 0, 0, 0.7),
+    0 0 calc(44px + var(--ch) * 70px) rgba(var(--teal-rgb), calc(0.35 + var(--ch) * 0.55));
+}
+
+/* the ring: a naked canvas */
+.stage .card.ringcard {
+  width: 520px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.stage .card.ringcard canvas {
+  display: block;
+  width: 520px;
+  height: 520px;
+  pointer-events: none;
+}
+.stage .card.ringcard.grabbed {
+  box-shadow: none;
+  border: none;
+}
+.stage .card.ringcard.grabbed canvas {
+  filter: brightness(calc(1.12 + var(--ch) * 0.3));
+}
+
+/* orbs: the folders that bloom around the ring */
+.stage .card.orb {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 2px;
+}
+.stage .card.orb h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.stage .card.orb p {
+  font-size: 11.5px;
+  color: #a8d8cf;
+}
+
+/* images arrive as teal light + one scan sweep, then resolve to true colour */
+.stage .card.imgcard {
+  width: auto;
+  padding: 6px;
+  overflow: hidden;
+  border-color: rgba(var(--teal-rgb), 0.5);
+}
+.stage .card.imgcard img,
+.stage .card.imgcard video {
+  display: block;
+  max-width: 32vw;
+  max-height: 44vh;
+  border-radius: 10px;
+  pointer-events: none;
+  transition: filter 0.5s ease-out;
+}
+.stage .card.imgcard.mat img,
+.stage .card.imgcard.mat video {
+  filter: brightness(1.55) saturate(0.2) sepia(1) hue-rotate(115deg) saturate(2.4)
+    drop-shadow(0 0 22px rgba(var(--teal-rgb), 0.85));
+}
+.stage .card.imgcard.mat::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 16%;
+  top: -20%;
+  background: linear-gradient(180deg, transparent, rgba(191, 255, 245, 0.75), transparent);
+  animation: stage-matscan 0.6s linear;
+  pointer-events: none;
+}
+@keyframes stage-matscan {
+  from { top: -20%; }
+  to { top: 110%; }
+}
+
+/* fx (media/fx/ and videos): a floating object, no glass chrome */
+.stage .card.fxcard,
+.stage .card.fxcard.grabbed {
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.stage .card.fxcard img,
+.stage .card.fxcard video {
+  max-width: 36vw;
+  max-height: 52vh;
+  border-radius: 0;
+}
+.stage .card.fxcard.grabbed {
+  filter: brightness(1.18) saturate(1.2);
+}
+
+/* 3D models: a transparent WebGL canvas */
+.stage .card.modelcard,
+.stage .card.modelcard.grabbed {
+  width: 480px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.stage .card.modelcard canvas {
+  display: block;
+  width: 480px;
+  height: 480px;
+  pointer-events: none;
+}
+.stage .card.modelcard.grabbed canvas {
+  filter: brightness(calc(1.18 + var(--ch) * 0.4)) saturate(1.15);
+}
+
+/* ---------------------------------------------------------------- panels */
+
+.stage .panel {
+  position: absolute;
+  width: 845px;
+  height: 756px;
+  border-radius: 18px;
+  background: linear-gradient(172deg, rgba(52, 108, 100, 0.36), rgba(14, 40, 36, 0.24));
+  border: 1.5px solid rgba(140, 240, 225, 0.6);
+  color: var(--ink);
+  box-shadow:
+    0 16px 70px rgba(0, 0, 0, 0.5),
+    0 0 50px rgba(var(--teal-rgb), 0.16),
+    inset 0 1px 0 rgba(210, 255, 248, 0.55);
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+
+/* the grip bar: pinch it to move, tap it to close */
+.stage .panel .bar {
+  padding: 42px 16px;
+  border-bottom: 1px solid rgba(var(--teal-rgb), 0.3);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.stage .panel .bar h3 {
+  margin: 0;
+  font: 14px var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--teal);
+  text-transform: uppercase;
+}
+.stage .panel .body {
+  flex: 1;
+  overflow: hidden;
+  padding: 14px 20px;
+}
+.stage .panel .scroll {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #dcf5ee;
+  text-shadow: 0 1px 3px rgba(3, 18, 16, 0.55);
+  white-space: pre-wrap;
+}
+.stage .panel .scroll b {
+  color: #fff;
+}
+.stage .panel .scroll .h {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+/* folder panes: an indented tree with fat tap rows */
+.stage .panel.browser {
+  width: 560px;
+  height: 720px;
+}
+.stage .brow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  border-bottom: 1px solid rgba(var(--teal-rgb), 0.12);
+  font-size: 18px;
+}
+.stage .brow .bico {
+  flex: none;
+  width: 28px;
+  text-align: center;
+  font-size: 20px;
+  color: var(--teal);
+}
+.stage .brow .btxt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage .brow.dir .btxt {
+  color: var(--teal);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.stage .brow.flash {
+  animation: stage-rowflash 0.6s ease-out;
+}
+@keyframes stage-rowflash {
+  from { background: rgba(140, 240, 225, 0.4); }
+  to { background: transparent; }
+}
+
+/* ---------------------------------------------------------------- buttons (anything with data-act) */
+
+.stage .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(var(--teal-rgb), 0.35);
+  background: rgba(var(--teal-rgb), 0.08);
+  color: var(--teal);
+  font: 20px var(--mono);
+  white-space: nowrap;
+  transition: background 0.12s, box-shadow 0.12s, transform 0.12s;
+}
+.stage .btn.off {
+  opacity: 0.28;
+}
+.stage .btn.on {
+  background: rgba(var(--teal-rgb), 0.3);
+  color: #fff;
+}
+/* a finger is over it: this is what a tap will hit */
+.stage .hot:not(.off) {
+  background: rgba(var(--teal-rgb), 0.3);
+  border-color: var(--teal);
+  box-shadow: 0 0 22px rgba(var(--teal-rgb), 0.55);
+  color: #fff;
+}
+.stage .btn.hot:not(.off) {
+  transform: scale(1.06);
+}
+.stage .flash {
+  animation: stage-rowflash 0.6s ease-out;
+}
+.stage .panel .bar .close {
+  margin-left: auto;
+}
+
+/* ---------------------------------------------------------------- scroll indicator */
+
+.stage .panel .body {
+  position: relative;
+}
+.stage .sbar {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  right: 5px;
+  width: 7px;
+  border-radius: 4px;
+  background: rgba(var(--teal-rgb), 0.1);
+}
+.stage .sbar i {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  background: rgba(var(--teal-rgb), 0.7);
+  box-shadow: 0 0 10px rgba(var(--teal-rgb), 0.6);
+}
+
+/* ---------------------------------------------------------------- file explorer */
+
+.stage .panel.explorer {
+  width: min(920px, 94vw);
+  height: min(900px, 90vh);
+}
+.stage .panel.explorer .bar {
+  padding: 14px 14px 10px;
+  gap: 14px;
+  border-bottom: none;
+}
+.stage .explorer .tools {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.stage .explorer .crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font: 15px var(--mono);
+}
+.stage .explorer .crumb {
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 10px;
+  font-size: 15px;
+  border-color: transparent;
+  background: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage .explorer .crumb.here {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage .explorer .sep {
+  color: rgba(var(--teal-rgb), 0.5);
+}
+
+.stage .explorer .places {
+  display: flex;
+  gap: 8px;
+  padding: 0 14px 12px;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(var(--teal-rgb), 0.3);
+}
+.stage .explorer .chip {
+  min-height: 46px;
+  font: 14px -apple-system, system-ui, sans-serif;
+  border-radius: 23px;
+  color: #cdf5ee;
+}
+.stage .explorer .chip.near {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.stage .explorer .body {
+  padding: 6px 22px 6px 14px;
+}
+.stage .explorer .scroll {
+  white-space: normal;
+}
+
+.stage .frow {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 66px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  border-bottom-color: rgba(var(--teal-rgb), 0.1);
+  font-size: 18px;
+}
+.stage .frow .fname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage .frow.k-dir .fname {
+  color: var(--teal);
+  font-weight: 600;
+}
+.stage .frow .fmeta {
+  font: 13px var(--mono);
+  color: #8fc2b9;
+  white-space: nowrap;
+}
+.stage .fbadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(var(--teal-rgb), 0.45);
+  font: 700 11px var(--mono);
+  letter-spacing: 0.04em;
+  color: #cdf5ee;
+}
+/* a folder: a tab on top of a filled body */
+.stage .fbadge.k-dir {
+  position: relative;
+  height: 30px;
+  margin-top: 6px;
+  border-radius: 3px 8px 8px 8px;
+  background: rgba(var(--teal-rgb), 0.35);
+  border-color: var(--teal);
+}
+.stage .fbadge.k-dir::before {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  top: -8px;
+  width: 22px;
+  height: 7px;
+  border-radius: 4px 4px 0 0;
+  background: var(--teal);
+}
+.stage .fbadge.k-image { border-color: #c79bff; color: #e2ccff; }
+.stage .fbadge.k-video { border-color: #ff9bc6; color: #ffd0e4; }
+.stage .fbadge.k-audio { border-color: #ffd27a; color: #ffe8b8; }
+.stage .fbadge.k-pdf { border-color: #ff8a7a; color: #ffc9c0; }
+.stage .fbadge.k-model { border-color: #7ad0ff; color: #c7ecff; }
+.stage .fbadge.k-markdown,
+.stage .fbadge.k-text { border-color: rgba(220, 245, 238, 0.6); }
+
+.stage .explorer .foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid rgba(var(--teal-rgb), 0.3);
+}
+.stage .explorer .status {
+  flex: 1;
+  font: 13px var(--mono);
+  color: #a8d8cf;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage .explorer .actions {
+  display: flex;
+  gap: 8px;
+}
+.stage .explorer .actions .btn {
+  min-height: 48px;
+  font: 14px -apple-system, system-ui, sans-serif;
+}
+
+.stage .explorer .empty,
+.stage .explorer .note {
+  padding: 28px 8px;
+  color: #8fc2b9;
+  font-style: italic;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- file viewers */
+
+.stage .explorer .code {
+  margin: 0;
+  padding: 6px 4px 30px;
+  font: 14.5px/1.55 var(--mono);
+  color: #e2fbf5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.stage .explorer .md {
+  font-size: 17px;
+  line-height: 1.6;
+  color: #dcf5ee;
+}
+.stage .explorer .md.h1 { font-size: 28px; color: var(--teal); font-weight: 700; margin: 10px 0 6px; }
+.stage .explorer .md.h2 { font-size: 23px; color: var(--teal); font-weight: 700; margin: 10px 0 4px; }
+.stage .explorer .md.h3 { font-size: 19px; color: var(--teal); font-weight: 700; margin: 8px 0 2px; }
+.stage .explorer .md.li { padding-left: 14px; }
+.stage .explorer .md.gap { height: 10px; }
+.stage .explorer .md b { color: #fff; }
+.stage .explorer .md code,
+.stage .explorer .mdcode {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.stage .explorer .mdcode {
+  display: block;
+  padding: 12px;
+  white-space: pre-wrap;
+}
+
+.stage .explorer .fimg {
+  display: block;
+  max-width: 100%;
+  margin: 8px auto;
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.stage .explorer .player {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+}
+.stage .explorer .fvideo {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.stage .explorer .faudio {
+  display: none;
+}
+.stage .explorer .playbtn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 2px solid var(--teal);
+  background: rgba(0, 20, 18, 0.45);
+  color: var(--teal);
+  font-size: 40px;
+  opacity: 0.85;
+}
+.stage .explorer .player.hot .playbtn {
+  box-shadow: 0 0 30px rgba(var(--teal-rgb), 0.7);
+  opacity: 1;
+}
+
+.stage .explorer .pdfpage {
+  display: block;
+  width: 100%;
+  margin-bottom: 14px;
+  border-radius: 4px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+}
+
+.stage .explorer .binary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 60px 20px;
+  text-align: center;
+}
+.stage .explorer .binary .bname {
+  font-size: 22px;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.stage .explorer .binary .bmeta {
+  font: 14px var(--mono);
+  color: #a8d8cf;
+}
+.stage .explorer .binary .wide {
+  min-height: 64px;
+  padding: 0 28px;
+  font: 17px -apple-system, system-ui, sans-serif;
+}
+
+/* ---------------------------------------------------------------- present spotlight */
+
+.stage .dimmed {
+  opacity: 0.22 !important;
+  filter: saturate(0.35);
+  transition: opacity 0.35s, filter 0.35s;
+}
+.stage .presented {
+  box-shadow:
+    0 16px 70px rgba(0, 0, 0, 0.65),
+    0 0 70px rgba(var(--teal-rgb), 0.45);
+}
+
+/* ---------------------------------------------------------------- cursors */
+
+.stage .cursor {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(var(--teal-rgb), 0.9);
+  background: rgba(var(--teal-rgb), 0.12);
+}
+/* over something tappable: the ring opens up */
+.stage .cursor.over {
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-color: #fff;
+}
+/* the mouse acting as a hand: smaller, so it doesn't hide what it points at */
+.stage .cursor.mouse {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+}
+.stage .cursor.pinched {
+  background: rgba(var(--teal-rgb), 0.85);
+  transform: scale(0.62);
+  box-shadow: 0 0 18px rgba(var(--teal-rgb), 0.8);
+}
+
+/* ---------------------------------------------------------------- chrome */
+
+.stage-boot {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #000;
+  color: #8ff0e4;
+  font: 16px "SF Mono", Menlo, ui-monospace, monospace;
+  letter-spacing: 0.22em;
+  text-align: center;
+}
+.stage-boot small {
+  font-size: 13px;
+  letter-spacing: normal;
+  color: #a8d8cf;
+}
+.stage-boot .muted {
+  font-size: 12px;
+  color: #7fb3ab;
+}
+.stage-boot .error {
+  color: #ff6666;
+}
+
+.stage-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 16px;
+  right: 16px;
+  z-index: 998;
+  margin: 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: rgba(230, 255, 240, 0.7);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+
+.stage-debug {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 998;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #8ff0e4;
+  font: 12px "SF Mono", Menlo, ui-monospace, monospace;
+  white-space: pre;
+}
+
+.stage-toast {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 998;
+  max-width: min(520px, calc(100vw - 28px));
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #8ff0e4;
+  font: 13px "SF Mono", Menlo, ui-monospace, monospace;
+}
+
+/* ---------------------------------------------------------------- desktop mode */
+
+/* the stage steps back: the hand is driving the real computer now */
+.stage.desktop-mode .stage-layer {
+  opacity: 0.15;
+  filter: saturate(0.3);
+  transition: opacity 0.4s;
+}
+.stage-desktop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 997;
+  transform: translate(-50%, -50%);
+  padding: 28px 36px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(143, 240, 228, 0.6);
+  background: rgba(4, 22, 20, 0.72);
+  color: #dcf5ee;
+  font: 17px/1.7 -apple-system, system-ui, sans-serif;
+  text-align: center;
+}
+.stage-desktop span {
+  display: block;
+  margin-bottom: 10px;
+  color: #8ff0e4;
+  font: 22px "SF Mono", Menlo, ui-monospace, monospace;
+  letter-spacing: 0.25em;
+}
+.stage-desktop ul {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.stage-desktop small {
+  color: #a8d8cf;
+  font-size: 14px;
+}
+
+/* ---------------------------------------------------------------- voice captions */
+
+.stage-captions {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  z-index: 996;
+  width: min(760px, 80vw);
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+  font: 19px/1.45 -apple-system, system-ui, sans-serif;
+}
+.stage-captions p {
+  margin: 6px 0 0;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: rgba(4, 22, 20, 0.62);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.stage-captions .you {
+  color: #a8d8cf;
+  font-size: 16px;
+}
+.stage-captions .assistant {
+  color: #e6fffa;
+}
+.voice-dot {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(143, 240, 228, 0.6);
+  color: #8ff0e4;
+  font: 12px "SF Mono", Menlo, ui-monospace, monospace;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.voice-dot.on::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #ff5d5d;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}

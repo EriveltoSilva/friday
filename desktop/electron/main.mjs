@@ -1,0 +1,129 @@
+/**
+ * Jarvis desktop: the Electron main process.
+ *
+ * One window, full screen, showing the stage (src/). Two ways to run:
+ *
+ *   dev   --dev-url=http://localhost:5173   the Vite dev server (hot reload);
+ *         Vite proxies /api to the backend
+ *   prod  (no flag)                          the built files in ../dist, served
+ *         on app://jarvis/; /api/* is proxied here to the backend
+ *
+ * The backend API (port 8000 by default; --backend=URL) serves the stage's
+ * notes, props, board, presence and voice tokens. This computer's files are
+ * served here instead, by files.mjs: a backend on a server can't see them.
+ *
+ * What a normal browser tab can't promise and this window does:
+ *   - it never throttles itself when hidden: in desktop mode the stage sits
+ *     BEHIND the apps the hand drives, and must keep tracking (the same
+ *     reason a browser tab would need special flags);
+ *   - camera and microphone are granted without a prompt;
+ *   - audio (the "thinking" sound, the voice) plays without a click first.
+ */
+
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { app, BrowserWindow, net, protocol, session, shell } from "electron";
+import { registerFileScheme, serveFiles } from "./files.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
+const DEV_URL = arg("dev-url");
+const BACKEND = (arg("backend") ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+const DIST = path.join(here, "..", "dist");
+
+// keep the stage alive in the background, and let it make sound on its own
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+
+// app:// must count as a secure origin, or the camera and microphone are refused
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  registerFileScheme(),
+]);
+
+/** Only our own stage may use the app's powers (files...), never a page it navigated to. */
+const trusted = (url) => url.startsWith(DEV_URL ?? "app://jarvis/") || url.startsWith("app://jarvis/");
+
+const MIME = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".css": "text/css",
+  ".wasm": "application/wasm",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".task": "application/octet-stream",
+};
+
+/** prod: app://jarvis/... -> the built files; app://jarvis/api/... -> the backend. */
+function serveApp() {
+  protocol.handle("app", async (req) => {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith("/api/")) {
+      const target = BACKEND + url.pathname.slice(4) + url.search;
+      const body = ["GET", "HEAD"].includes(req.method) ? undefined : await req.arrayBuffer();
+      return net.fetch(target, { method: req.method, headers: req.headers, body });
+    }
+    const file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
+    if (!file.startsWith(DIST)) return new Response("forbidden", { status: 403 });
+    try {
+      const data = await readFile(url.pathname === "/" ? path.join(DIST, "index.html") : file);
+      return new Response(data, { headers: { "Content-Type": MIME[path.extname(file)] ?? "application/octet-stream" } });
+    } catch {
+      return new Response("not found", { status: 404 });
+    }
+  });
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    title: "Jarvis",
+    backgroundColor: "#000000",
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      backgroundThrottling: false, // the hand tracking must not slow down when hidden
+      preload: path.join(here, "preload.cjs"), // window.jarvis: the files of this computer
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  win.maximize();
+  win.once("ready-to-show", () => win.show());
+
+  // F11 full screen, F12 developer tools, Ctrl+R reload (plain R is the stage's)
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown") return;
+    if (input.key === "F11") win.setFullScreen(!win.isFullScreen());
+    else if (input.key === "F12") win.webContents.toggleDevTools();
+    else if (input.control && input.key.toLowerCase() === "r") win.webContents.reload();
+    else return;
+    event.preventDefault();
+  });
+
+  // links that leave the stage open in the normal browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  void win.loadURL(DEV_URL ?? "app://jarvis/index.html");
+}
+
+app.whenReady().then(() => {
+  // the stage needs the camera (hands) and the microphone (voice): no prompt
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, done) =>
+    done(["media", "speaker-selection"].includes(permission)),
+  );
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "media");
+  serveFiles(trusted);
+  if (!DEV_URL) serveApp();
+  createWindow();
+});
+
+app.on("window-all-closed", () => app.quit());

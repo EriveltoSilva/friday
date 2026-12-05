@@ -1,0 +1,33 @@
+{
+  "name": "jarvis-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Jarvis desktop: the hand-tracked stage as a Windows app (Electron).",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "postinstall": "bash scripts/vendor-mediapipe.sh",
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && bash scripts/win.sh prod",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "3.7.0",
+    "@mediapipe/tasks-vision": "0.10.14",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.185.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "0.185.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.6.1",
+    "typescript": "^5",
+    "vite": "8.4.1"
+  }
+}
