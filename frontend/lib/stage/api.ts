@@ -8,7 +8,7 @@
 
 export const API_BASE = "/api";
 
-export type OrbKind = "notes" | "media" | "files" | "desktop";
+export type OrbKind = "notes" | "media" | "files" | "desktop" | "voice";
 
 export interface StageConfig {
   name: string;

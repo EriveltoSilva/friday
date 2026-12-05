@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import (
     BaseSettings,
     JsonConfigSettingsSource,
@@ -19,7 +19,7 @@ class NotesFolder(BaseModel):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ASSISTANT_")
+    model_config = SettingsConfigDict(env_prefix="ASSISTANT_", env_file=".env", extra="ignore")
 
     name: str = "Assistant"
     host: str = "127.0.0.1"
@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     files_root: Path = Path("/")
     # Let the hands drive the real mouse and keyboard (Windows / WSL only).
     desktop_control: bool = True
+    # Voice: Gemini Live. The key stays here; the browser gets short-lived tokens.
+    gemini_api_key: SecretStr | None = Field(
+        None, validation_alias=AliasChoices("GEMINI_API_KEY", "ASSISTANT_GEMINI_API_KEY")
+    )
+    voice_model: str = "gemini-4-live"
+    voice_name: str = ""  # a prebuilt voice ("Kore", "Charon"...); "" = the model's default
+    voice_language: str = "pt-PT"
+    # The assistant's personality, sent as the system instruction.
+    persona_file: Path = Path("../agent/CLAUDE.md")
     # Folder containing stage.html (the hand-tracked UI from barehands).
     frontend_dir: Path = Path("../barehands")
 
@@ -51,7 +60,8 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         config_file = os.environ.get("ASSISTANT_CONFIG_FILE", "config.json")
-        return (init_settings, env_settings, JsonConfigSettingsSource(settings_cls, config_file))
+        json_file = JsonConfigSettingsSource(settings_cls, config_file)
+        return (init_settings, env_settings, dotenv_settings, json_file)
 
 
 @lru_cache

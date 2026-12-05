@@ -45,6 +45,8 @@ def client(workspace: Path):
         frontend_dir=workspace / "frontend",
         files_root=workspace,
         desktop_control=False,  # tests never touch the real mouse
+        gemini_api_key=None,  # nor the real Gemini key in backend/.env
+        persona_file=workspace / "notes" / "CLAUDE.md",
     )
     app.dependency_overrides[get_settings] = lambda: settings
     board.commands.clear()
@@ -231,3 +233,43 @@ def test_desktop_rejects_bad_events(client: TestClient, monkeypatch, event: dict
     monkeypatch.setattr("assistant.desktop.unavailable_reason", lambda settings: "")
     monkeypatch.setattr("assistant.desktop._send", lambda lines: None)
     assert client.post("/desktop", json={"events": [event]}).status_code in (400, 422)
+
+
+def test_voice_needs_a_key(client: TestClient):
+    assert client.post("/voice/token").status_code == 501
+    assert "voice" not in [o["kind"] for o in client.get("/config").json()["orbs"]]
+
+
+def test_voice_token_locks_the_config(client: TestClient, monkeypatch):
+    from pydantic import SecretStr
+
+    from assistant import voice
+
+    settings = app.dependency_overrides[get_settings]()
+    settings.gemini_api_key = SecretStr("server-key")
+    seen: dict = {}
+
+    class FakeTokens:
+        def create(self, config):
+            seen["config"] = config
+            return type("T", (), {"name": "auth_tokens/abc"})()
+
+    class FakeClient:
+        def __init__(self, api_key, http_options):
+            seen["key"] = api_key
+            self.auth_tokens = FakeTokens()
+
+    monkeypatch.setattr(voice.genai, "Client", FakeClient)
+    body = client.post("/voice/token").json()
+    assert body["token"] == "auth_tokens/abc"
+    assert "server-key" not in json.dumps(body)  # the real key never reaches the browser
+    assert seen["key"] == "server-key"
+    cfg = seen["config"]
+    assert cfg["uses"] == 1
+    assert cfg["live_connect_constraints"]["model"] == settings.voice_model
+    live = cfg["live_connect_constraints"]["config"]
+    assert live["system_instruction"].startswith("agent config")
+    assert live["speech_config"]["language_code"] == "pt-PT"
+    names = [t["name"] for t in live["tools"][0]["function_declarations"]]
+    assert "open_path" in names and "end_conversation" in names
+    assert {"title": "Voz", "kind": "voice"} in client.get("/config").json()["orbs"]

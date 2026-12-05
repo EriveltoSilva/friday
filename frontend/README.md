@@ -30,6 +30,7 @@ do `backend/config.json`).
 | `lib/stage/explorer.ts` | o aspeto do explorador: janela, lista, visualizadores (texto, markdown, PDF, imagem, vídeo) |
 | `lib/stage/hands.ts` | geometria da mão: 21 pontos → pinça, palma, garra |
 | `lib/stage/ring.ts` | o anel (o rosto do assistente) e as animações de cada estado |
+| `lib/stage/live.ts` | a conversa de voz: microfone → Gemini Live → altifalantes, interrupções, ferramentas, legendas, reconexão |
 | `lib/stage/voice.ts` | o sinal da voz: envelope, onda suavizada, transições, medidor do microfone, som de "a pensar", modo demo |
 | `lib/stage/models.ts` | hologramas 3D (three.js, carregado só quando preciso) |
 | `lib/stage/camera.ts` | escolher / trocar a câmara |
@@ -46,6 +47,22 @@ anéis de dados e um som sintetizado, e **speaking** com uma coroa de barras que
 
 Para ver sem o backtalk: `http://localhost:3000/?demo=1` percorre os estados em ciclo, e
 `?demo=1&state=speaking` fixa um. A tecla **S** liga e desliga o som de "a pensar".
+
+## Falar com o assistente
+
+Para começar ou terminar uma conversa, usa a tecla **V** ou a orb **Voz** (aparece quando
+tocas no anel). Precisa da `GEMINI_API_KEY` no `backend/.env`. Podes falar à vontade e
+interromper a resposta a meio. O anel mostra quando o assistente está a ouvir, a pensar
+ou a falar, e as legendas aparecem em baixo.
+
+O assistente pode abrir pastas e ficheiros, ler ficheiros, mostrar cartões, carregar em
+teclas, escrever texto e ligar o modo computador. Para terminar, também podes dizer
+"é tudo, obrigado". A conversa fecha sozinha ao fim de 2 minutos de silêncio.
+
+A ligação ao Gemini cai a cada ~10 minutos. Quando isso acontece, o browser liga-se
+outra vez com um token novo e a conversa continua do mesmo ponto.
+
+Se o assistente se ouvir a si próprio pelas colunas, usa auscultadores.
 
 ## Gestos
 

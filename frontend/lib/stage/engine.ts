@@ -39,6 +39,7 @@ import {
   mediaUrl,
   openInSystem,
   rawUrl,
+  sendDesktop,
   syncScene,
 } from "./api";
 import { Camera } from "./camera";
@@ -59,6 +60,7 @@ import {
   renderRows,
   textView,
 } from "./explorer";
+import { LiveVoice, type LiveStatus } from "./live";
 import { type HandReading, type Landmark, handSpeed, isClawPose, readHand } from "./hands";
 import {
   type ModelScene,
@@ -106,6 +108,8 @@ export interface StageEngineOptions {
   onToast: (message: string, ms?: number) => void;
   onStatus: (status: BootStatus) => void;
   onDesktopMode?: (on: boolean) => void; // the page shows the desktop-mode HUD
+  onVoice?: (status: LiveStatus) => void; // a voice conversation is on / off
+  onCaption?: (who: "user" | "assistant", text: string) => void; // what was just said
 }
 
 export class StageEngine {
@@ -123,6 +127,7 @@ export class StageEngine {
   private mouseT = 0;
 
   private voice = new VoiceSignal(); // presence -> smooth animation signals, mic, thinking sound
+  private live: LiveVoice; // the spoken conversation (Gemini Live)
   private rings = new Map<number, RingCanvas>();
   private models = new Map<number, ModelScene>();
   private presented: Item | null = null;
@@ -152,6 +157,16 @@ export class StageEngine {
 
   constructor(private readonly opts: StageEngineOptions) {
     this.camera = new Camera(opts.video);
+    this.live = new LiveVoice({
+      onPresence: (p) => this.voice.setLive(p),
+      onCaption: (who, text) => this.opts.onCaption?.(who, text),
+      onTool: (name, args) => this.runTool(name, args),
+      onStatus: (status, detail) => {
+        this.opts.onVoice?.(status);
+        if (status === "on") this.toast("a ouvir… fala à vontade (V ou orb Voz para terminar)", 2500);
+        if (status === "off" && detail) this.toast(`voz: ${detail}`, 3000);
+      },
+    });
   }
 
   // ================================================================ lifecycle
@@ -205,6 +220,7 @@ export class StageEngine {
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.timerId);
     this.desktop?.release();
+    this.live.stop();
     this.voice.sound.update(false);
     window.clearInterval(this.presenceTimer);
     window.removeEventListener("keydown", this.onKey);
@@ -231,6 +247,8 @@ export class StageEngine {
       this.toast(this.voice.sound.toggle() ? "som de pensar: ligado" : "som de pensar: desligado", 1400);
     } else if (key === "m") {
       void this.toggleDesktop();
+    } else if (key === "v") {
+      this.toggleVoice();
     } else if (key === "f") {
       this.toggleExplorer();
     } else if (ex && (key === "backspace" || (e.altKey && key === "arrowleft"))) {
@@ -424,6 +442,9 @@ export class StageEngine {
       return;
     }
     const defs: ItemDef[] = this.config.orbs.map((orb, i) => {
+      if (orb.kind === "voice") {
+        return { title: orb.title || "Voz", body: this.live.status === "off" ? "falar comigo" : "terminar", orb: "voice" };
+      }
       if (orb.kind === "desktop") {
         return { title: orb.title || "Computador", body: "a mão é o rato", orb: "desktop" };
       }
@@ -1074,6 +1095,64 @@ export class StageEngine {
     else this.rafId = requestAnimationFrame(this.frame);
   }
 
+  // ---------------------------------------------------------------- voice
+
+  private toggleVoice(): void {
+    if (this.live.status !== "off") return this.live.stop();
+    if (!this.config.orbs.some((o) => o.kind === "voice")) {
+      return this.toast("voz indisponível: falta a GEMINI_API_KEY no backend/.env", 3500);
+    }
+    if (!this.findRing()) this.summonRing(); // the ring shows who is talking
+    void this.live.start();
+  }
+
+  /**
+   * The assistant asked for something during the conversation. The names
+   * and arguments are declared in backend/src/assistant/voice.py (TOOLS);
+   * whatever this returns is what the model gets back.
+   */
+  private async runTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    const arg = (k: string) => String(args[k] ?? "").trim();
+    switch (name) {
+      case "open_path": {
+        const res = await fetchStat(arg("path"));
+        if (!res.ok) return { error: res.detail };
+        await this.openPath(res.data.path);
+        return `aberto no ecrã: ${res.data.path}`;
+      }
+      case "list_folder": {
+        const res = await fetchListing(arg("path"), false);
+        if (!res.ok) return { error: res.detail };
+        const names = res.data.entries.slice(0, 200).map((e) => (e.dir ? `${e.name}/` : e.name));
+        return { path: res.data.path, entries: names, more: res.data.entries.length > 200 || res.data.truncated };
+      }
+      case "read_file": {
+        const res = await fetchText(arg("path"));
+        if (!res.ok) return { error: res.detail };
+        const text = res.data.text.slice(0, 20000);
+        return { text, truncated: res.data.truncated || res.data.text.length > text.length };
+      }
+      case "show_card":
+        this.applyCommands([{ a: "present", title: arg("title"), body: arg("body") }]);
+        return "mostrado";
+      case "clear_screen":
+        this.applyCommands([{ a: "clear" }]);
+        this.summonRing();
+        return "ecrã limpo";
+      case "press_keys":
+        return (await sendDesktop([{ t: "keys", keys: arg("keys") }])) ? "feito" : { error: "o computador recusou estas teclas" };
+      case "type_text":
+        return (await sendDesktop([{ t: "type", text: arg("text") }])) ? "escrito" : { error: "não consegui escrever" };
+      case "desktop_mode": {
+        const on = !/^n/i.test(arg("on"));
+        if (on !== !!this.desktop) await this.toggleDesktop();
+        return on === !!this.desktop ? (on ? "modo computador ligado" : "de volta ao palco") : { error: "indisponível" };
+      }
+      default:
+        return { error: `ferramenta desconhecida: ${name}` };
+    }
+  }
+
   // ---------------------------------------------------------------- desktop mode
 
   private async toggleDesktop(): Promise<void> {
@@ -1674,6 +1753,7 @@ export class StageEngine {
       // the orbs step aside for the window they open (a ring tap brings them back)
       this.items.filter((o) => o.type === "orb").forEach((o) => this.killItem(o));
       if (it.def.orb === "desktop") void this.toggleDesktop();
+      else if (it.def.orb === "voice") this.toggleVoice();
       else if (it.def.orb === "files") this.toggleExplorer(it.x);
       else void this.toggleBrowser(it.def.orb, it.x, it.y);
     }

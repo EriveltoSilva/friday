@@ -24,6 +24,7 @@ Testes: `uv run pytest` · Lint: `uv run ruff check src tests` · API: http://12
 | `media.py` | `GET /props`, `GET /media/...`: imagens e modelos 3D |
 | `board.py` | `POST /cmd` (pôr coisas no ecrã), `POST/GET /state` (heartbeat da UI) |
 | `desktop.py` + `desktop_helper.cs` | `GET/POST /desktop`: mexe no rato e no teclado reais do Windows |
+| `voice.py` | `POST /voice/token`: token de uso único para a conversa de voz (Gemini Live), com persona, voz e ferramentas fechadas lá dentro |
 | `files.py` | `GET /fs/places\|list\|stat\|text\|raw`, `POST /fs/open`: o explorador, todo o computador |
 | `paths.py` | `safe_join`: impede ler ficheiros fora das pastas configuradas |
 
@@ -70,3 +71,42 @@ curl -X POST localhost:8794/desktop -H 'Content-Type: application/json' \
 
 Para desligar: `"desktop_control": false` no `config.json`. O Windows não deixa
 controlar janelas de administrador (UAC) a partir de um programa normal.
+
+## Voz (Gemini Live)
+
+Põe a chave em `backend/.env` (nunca no git):
+
+```
+GEMINI_API_KEY=...
+```
+
+O browser pede `POST /voice/token` e fala diretamente com o Gemini Live. A chave
+nunca sai do backend: o token só abre uma sessão, tem de ser usado em 1 minuto e
+morre ao fim de 30. O modelo, a persona (`persona_file`, por omissão
+`../agent/CLAUDE.md`), a voz, a língua e as ferramentas ficam fechados no token,
+por isso o browser não os pode mudar.
+
+| Definição | Por omissão |
+|---|---|
+| `voice_model` | `gemini-4-live` |
+| `voice_language` | `pt-PT` |
+| `voice_name` | vazio, a voz por omissão do modelo (ex.: `Charon`, `Kore`, `Puck`) |
+
+As ferramentas (`TOOLS` em `voice.py`) são executadas pelo browser, em
+`runTool` no `engine.ts`. Os nomes têm de ser iguais nos dois sítios.
+
+| Ferramenta | O que faz |
+|---|---|
+| `open_path` | abre uma pasta ou ficheiro |
+| `list_folder` | lista uma pasta |
+| `read_file` | lê um ficheiro de texto |
+| `show_card` | mostra um cartão |
+| `clear_screen` | limpa o ecrã |
+| `press_keys` | carrega em teclas |
+| `type_text` | escreve texto |
+| `desktop_mode` | liga ou desliga o modo computador |
+| `end_conversation` | termina a conversa |
+
+Custo aproximado: 0,5 cêntimos por minuto de áudio teu e 1,8 cêntimos por
+minuto de resposta. A conversa fecha sozinha ao fim de 2 minutos sem ninguém
+falar.

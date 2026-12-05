@@ -32,6 +32,7 @@ const DEMO_SCRIPT: [PresenceState, number][] = [
 
 export class VoiceSignal {
   raw: Presence = { state: "idle", mood: "green", wave: null };
+  live: Presence | null = null; // a voice conversation in this page overrides the backend
 
   state: PresenceState = "idle";
   level = 0; // 0..1 raw loudness of the latest waveform
@@ -55,9 +56,16 @@ export class VoiceSignal {
     this.pin = pin && STATES.includes(pin) ? pin : null;
   }
 
-  /** New presence from the backend (ignored in demo mode). */
+  /** New presence from the backend (ignored in demo mode and during a conversation). */
   set(p: Presence): void {
-    if (!this.demo) this.raw = p;
+    if (!this.demo && !this.live) this.raw = p;
+  }
+
+  /** The conversation in this page (live.ts) drives the ring; null when it ends. */
+  setLive(p: Presence | null): void {
+    this.live = p;
+    if (p) this.raw = p;
+    else this.raw = { state: "idle", mood: "green", wave: null };
   }
 
   /** Advance one frame. dt in seconds. */

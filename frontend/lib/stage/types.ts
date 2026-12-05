@@ -33,7 +33,7 @@ export interface ItemDef {
   fx?: boolean; // render naked (no glass chrome)
   modelMode?: ModelMode;
   lift?: number;
-  orb?: number | "props" | "files" | "desktop"; // what an orb opens
+  orb?: number | "props" | "files" | "desktop" | "voice"; // what an orb opens
   orbAngle?: number;
   orbSide?: number;
 }

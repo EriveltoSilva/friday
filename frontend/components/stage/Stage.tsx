@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { type BootStatus, StageEngine } from "@/lib/stage/engine";
+import type { LiveStatus } from "@/lib/stage/live";
 import "./stage.css";
 
 const HINT =
@@ -15,7 +16,7 @@ const HINT =
   "(solta a meio = inércia) · pinça na barra = mover · MÃO ABERTA a varrer → = voltar, ← = avançar, ↑↓ = página · " +
   "duas mãos = escalar · segura ~1s = rodar 3D · PALMAS = anel ao centro · " +
   "duas mãos abertas paradas ~1s = MODO COMPUTADOR (a mão vira o rato do Windows) · " +
-  "rato também funciona · S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug";
+  "V ou orb VOZ = conversar com o assistente · rato também funciona · V voz / S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug";
 
 interface Toast {
   id: number;
@@ -32,6 +33,8 @@ export default function Stage() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [slowBoot, setSlowBoot] = useState(false);
   const [desktopMode, setDesktopMode] = useState(false);
+  const [voice, setVoice] = useState<LiveStatus>("off");
+  const [captions, setCaptions] = useState({ user: "", assistant: "" });
 
   useEffect(() => {
     const engine = new StageEngine({
@@ -41,6 +44,11 @@ export default function Stage() {
       debug: debugRef.current!,
       onStatus: setStatus,
       onDesktopMode: setDesktopMode,
+      onVoice: (s) => {
+        setVoice(s);
+        if (s === "off") setCaptions({ user: "", assistant: "" });
+      },
+      onCaption: (who, text) => setCaptions((c) => ({ ...c, [who]: text })),
       onToast: (message, ms = 2500) => setToast({ id: Date.now(), message, ms }),
     });
     void engine.start();
@@ -99,6 +107,14 @@ export default function Stage() {
             <li>✌ parado = teclado no ecrã</li>
           </ul>
           <small>duas mãos abertas paradas ~1s (ou tecla M) = voltar ao palco</small>
+        </div>
+      )}
+
+      {voice !== "off" && (
+        <div className="stage-captions" role="log" aria-live="polite">
+          <span className={`voice-dot ${voice}`}>{voice === "connecting" ? "a ligar…" : "voz"}</span>
+          {captions.user && <p className="you">{captions.user}</p>}
+          {captions.assistant && <p className="assistant">{captions.assistant}</p>}
         </div>
       )}
 
