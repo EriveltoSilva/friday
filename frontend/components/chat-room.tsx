@@ -16,6 +16,8 @@ import { Composer } from "@/components/composer";
 import { Markdown } from "@/components/markdown";
 import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { VoiceCaptions } from "@/components/voice-captions";
+import { useVoice } from "@/hooks/use-voice";
 import { ApiError, api, ask, type Chat, type Message, PENDING, type Source } from "@/lib/api";
 
 interface Draft {
@@ -34,6 +36,7 @@ export function ChatRoom() {
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // follow the answer unless the user scrolled up
+  const voice = useVoice();
 
   const send = useCallback(
     async (question: string) => {
@@ -152,7 +155,17 @@ export function ChatRoom() {
 
       <div className="shrink-0 px-4 pb-4">
         <div className="mx-auto max-w-3xl">
+          {voice.status !== "off" && (
+            <div className="mb-3 flex items-center gap-3 rounded-2xl border border-brand/20 bg-brand/5 px-3 py-2">
+              <Ring size={64} live={voice.presence} className="-my-2 shrink-0" />
+              <div className="min-w-0 flex-1 [&_div]:text-left [&_p]:text-left">
+                <VoiceCaptions voice={voice} />
+              </div>
+            </div>
+          )}
+          {voice.error && <p className="mb-2 text-center text-sm text-destructive">{voice.error}</p>}
           <Composer
+            voice={voice}
             onSend={send}
             busy={answering || messages === null}
             onStop={() => abort.current?.abort()}

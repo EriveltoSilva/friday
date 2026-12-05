@@ -309,3 +309,25 @@ def test_deepseek_stream(monkeypatch):
     assert sent["url"] == "https://api.deepseek.com/chat/completions"
     assert sent["auth"] == "Bearer k"
     assert [m["role"] for m in sent["body"]["messages"]] == ["system", "user", "assistant"]
+
+
+def test_models(settings):
+    client = TestClient(app)
+    auth = signup(client)
+    models = client.get("/chats/models", headers=auth).json()
+    assert models[0] == {
+        "id": "gemini-3.8-flash",
+        "name": "Gemini 3.8 Flash",
+        "description": "Com pesquisa na web",
+        "available": True,
+    }
+    assert [m["available"] for m in models] == [True, False, False]
+    assert client.get("/chats/models").status_code == 401
+
+
+def test_web_voice_token_needs_login(settings):
+    client = TestClient(app)
+    assert client.post("/voice/web-token").status_code == 401
+    auth = signup(client)
+    settings.gemini_api_key = None
+    assert client.post("/voice/web-token", headers=auth).status_code == 501

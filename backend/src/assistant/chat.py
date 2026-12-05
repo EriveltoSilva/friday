@@ -1,6 +1,7 @@
 """Conversations with the assistant, in text.
 
 GET    /chats                       my conversations, most recent first
+GET    /chats/models                the models (only the one in use is available, for now)
 POST   /chats          {title?}     start one
 GET    /chats/{id}                  one
 PATCH  /chats/{id}     {title?, pinned?}   rename it, pin it to the top
@@ -164,6 +165,22 @@ def provider(settings: Settings) -> str:
 
 def model_name(settings: Settings) -> str:
     return settings.deepseek_model if provider(settings) == "deepseek" else settings.chat_model
+
+
+# The models the composer lists. Only the one answering now (model_name) is
+# available: choosing per conversation comes later.
+MODELS = [
+    ("deepseek-flash", "DeepSeek Flash", "Rápido, para o dia a dia"),
+    ("deepseek-v4-pro", "DeepSeek V4 Pro", "Mais capaz, mais lento"),
+    ("gemini-3.8-flash", "Gemini 3.8 Flash", "Com pesquisa na web"),
+]
+
+
+class ModelOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    available: bool
 
 
 def has_key(settings: Settings) -> bool:
@@ -381,6 +398,15 @@ def list_chats(user: CurrentUser, db: DB) -> list[ChatOut]:
         select(Chat).where(Chat.user_id == user.id).order_by(Chat.updated_at.desc())
     ).all()
     return [chat_out(c) for c in chats]
+
+
+@router.get("/models")
+def list_models(user: CurrentUser, settings: Config) -> list[ModelOut]:
+    active = model_name(settings)
+    models = [ModelOut(id=i, name=n, description=d, available=i == active) for i, n, d in MODELS]
+    if not any(m.available for m in models):
+        models.insert(0, ModelOut(id=active, name=active, description="", available=True))
+    return sorted(models, key=lambda m: not m.available)
 
 
 @router.post("", status_code=201)

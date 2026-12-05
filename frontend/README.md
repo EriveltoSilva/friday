@@ -26,6 +26,15 @@ omissão `http://127.0.0.1:8000`, igual ao `port` do `backend/config.json`).
 | `/` | o início: o anel, a saudação e a caixa da pergunta; enviar cria a conversa |
 | `/chat/[id]` | uma conversa: mensagens em markdown, a resposta a chegar aos poucos, fontes da web |
 
+Na caixa da pergunta:
+- o **microfone** liga e desliga uma conversa de voz (Gemini Live, como no palco do desktop).
+  O backend dá um token de uso único (`/voice/web-token`), com a persona e o nome de quem fala
+  lá dentro, e o browser fala diretamente com o Gemini. No início, o anel grande ouve e fala com a
+  voz verdadeira, e as legendas aparecem por baixo dele. Na conversa, aparece um painel por cima
+  da caixa;
+- o **modelo** mostra o que está em uso; os outros aparecem com cadeado até haver escolha por
+  conversa.
+
 A sidebar tem nova conversa, pesquisa, conversas fixadas e recentes (fixar, mudar o nome, apagar
 no menu `⋯`) e o utilizador com "Terminar sessão". Ctrl+B esconde-a.
 
@@ -52,6 +61,9 @@ mesmo anel do palco da app desktop (`lib/ring/`), sem microfone nem som.
 | `components/composer.tsx` | a caixa da pergunta (Enter envia, Shift+Enter muda de linha) |
 | `components/markdown.tsx` | as respostas (markdown com tabelas; blocos de código com copiar) |
 | `components/ring.tsx` | o anel como componente React |
+| `components/voice-captions.tsx` | as legendas da conversa de voz |
+| `hooks/use-voice.ts` | a conversa de voz para uma página: estado, legendas, erros |
+| `lib/voice/live.ts` | o Gemini Live: microfone, áudio, interrupções, reconexão (o mesmo do palco) |
 | `components/ui/` | os componentes shadcn do wey (sidebar, menus, avatar...) |
 | `lib/api.ts` | o cliente do backend: token, erros, leitura do streaming (SSE) |
 | `lib/auth.ts` | a sessão no `localStorage` |

@@ -16,6 +16,14 @@ export interface Chat {
   updated_at: string;
 }
 
+/** A model the composer lists; only `available` ones can be chosen (for now, the one in use). */
+export interface Model {
+  id: string;
+  name: string;
+  description: string;
+  available: boolean;
+}
+
 export interface Source {
   title: string;
   url: string;

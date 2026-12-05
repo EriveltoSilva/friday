@@ -9,9 +9,14 @@ assistant (model, persona, voice, language, tools) is locked into the
 token here, so the browser can't change who it talks to; the browser
 only adds the session-resumption handle when it reconnects.
 
-The tools are declared here and carried out by the browser (it owns the
-stage, the explorer and desktop mode); the names must match the
-`tools` switch in frontend/lib/stage/engine.ts.
+Two kinds of token:
+
+  POST /voice/token       the stage (desktop app): tools to open and read files,
+                          show cards and drive the keyboard, carried out by the
+                          stage; names match the `tools` switch in its engine.ts
+  POST /voice/web-token   the web app (login required): no access to anyone's
+                          computer, so no stage tools; it knows who is talking
+                          and can search the web
 """
 
 import datetime as dt
@@ -22,6 +27,7 @@ from google import genai
 from google.genai import errors
 from pydantic import BaseModel
 
+from assistant.auth import CurrentUser
 from assistant.config import Settings, get_settings
 from assistant.files import find_places
 
@@ -41,6 +47,12 @@ def _tool(name: str, description: str, **params: str) -> dict:
             "required": list(params),
         }
     return decl
+
+
+END_CONVERSATION = _tool(
+    "end_conversation",
+    "Termina a conversa de voz, quando o utilizador se despede ou diz que é tudo.",
+)
 
 
 TOOLS = [
@@ -81,21 +93,21 @@ TOOLS = [
         "Liga ou desliga o modo computador, em que a mão do utilizador controla o rato.",
         on="'sim' para ligar, 'não' para desligar",
     ),
-    _tool(
-        "end_conversation",
-        "Termina a conversa de voz, quando o utilizador se despede ou diz que é tudo.",
-    ),
+    END_CONVERSATION,
 ]
 
 
-def system_instruction(settings: Settings) -> str:
+def persona(settings: Settings) -> str:
     try:
-        persona = settings.persona_file.read_text()
+        return settings.persona_file.read_text()
     except OSError:
-        persona = "És o Jarvis, um assistente pessoal. Responde em português de Portugal."
+        return "És o Jarvis, um assistente pessoal. Responde em português de Portugal."
+
+
+def system_instruction(settings: Settings) -> str:
     places = "; ".join(f"{p.title}: {p.path}" for p in find_places(settings.files_root))
     return (
-        f"{persona}\n\n"
+        f"{persona(settings)}\n\n"
         "## O que consegues fazer\n"
         "Tens ferramentas para abrir e ler ficheiros, mostrar coisas no ecrã e usar o "
         "teclado do computador. Usa-as em vez de descrever o que farias. Antes de uma "
@@ -106,15 +118,27 @@ def system_instruction(settings: Settings) -> str:
     )
 
 
-def live_config(settings: Settings) -> dict:
+def web_instruction(settings: Settings, user_name: str) -> str:
+    today = dt.datetime.now().strftime("%d/%m/%Y")
+    return (
+        f"{persona(settings)}\n\n"
+        f"Estás a falar com {user_name}, pela app web do assistente. Hoje é {today}.\n"
+        "Não tens acesso ao computador do utilizador nem aos ficheiros dele. Se a pergunta "
+        "precisar de informação atual (notícias, preços, tempo, datas), pesquisa na web."
+    )
+
+
+def live_config(
+    settings: Settings, instruction: str | None = None, tools: list | None = None
+) -> dict:
     speech: dict = {"language_code": settings.voice_language}
     if settings.voice_name:
         speech["voice_config"] = {"prebuilt_voice_config": {"voice_name": settings.voice_name}}
     return {
         "response_modalities": ["AUDIO"],
         "speech_config": speech,
-        "system_instruction": system_instruction(settings),
-        "tools": [{"function_declarations": TOOLS}],
+        "system_instruction": instruction or system_instruction(settings),
+        "tools": tools if tools is not None else [{"function_declarations": TOOLS}],
         "input_audio_transcription": {},
         "output_audio_transcription": {},
         # no time limit: old turns are summarised away instead of ending the session
@@ -132,6 +156,22 @@ class Token(BaseModel):
 
 @router.post("/token")
 def create_token(settings: Annotated[Settings, Depends(get_settings)]) -> Token:
+    """For the stage: its tools, its persona."""
+    return make_token(settings, live_config(settings))
+
+
+@router.post("/web-token")
+def create_web_token(
+    user: CurrentUser, settings: Annotated[Settings, Depends(get_settings)]
+) -> Token:
+    """For the web app: who is talking, web search, and only the tool to say goodbye."""
+    tools = [{"function_declarations": [END_CONVERSATION]}, {"google_search": {}}]
+    return make_token(
+        settings, live_config(settings, web_instruction(settings, user.full_name), tools)
+    )
+
+
+def make_token(settings: Settings, config: dict) -> Token:
     if not settings.gemini_api_key:
         raise HTTPException(501, "falta a GEMINI_API_KEY no backend/.env")
     client = genai.Client(
@@ -147,7 +187,7 @@ def create_token(settings: Annotated[Settings, Depends(get_settings)]) -> Token:
                 "new_session_expire_time": now + START_TTL,
                 "live_connect_constraints": {
                     "model": settings.voice_model,
-                    "config": live_config(settings),
+                    "config": config,
                 },
                 # lock exactly what we set; the browser may still add the
                 # session-resumption handle when it reconnects

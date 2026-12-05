@@ -15,12 +15,13 @@ import { browser } from "react-dom";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { api, type Chat } from "@/lib/api";
+import { api, type Chat, type Model } from "@/lib/api";
 import { deleteSession, getSession, type Session } from "@/lib/auth";
 
 interface App {
   session: Session;
   chats: Chat[] | null; // null while loading
+  models: Model[];
   reloadChats: () => Promise<void>;
   /** A chat changed here (new title, new answer): update the sidebar without a reload. */
   touchChat: (chat: Partial<Chat> & { id: string }) => void;
@@ -40,6 +41,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [session] = useState(getSession);
   const [chats, setChats] = useState<Chat[] | null>(null);
+  const [models, setModels] = useState<Model[]>([]);
 
   const reloadChats = useCallback(async () => {
     try {
@@ -65,14 +67,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!session) router.replace("/login");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data from the API
-    else void reloadChats();
+    else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data from the API
+      void reloadChats();
+      api<Model[]>("/chats/models").then(setModels, () => {});
+    }
   }, [session, router, reloadChats]);
 
   if (!session) return <Splash />;
 
   return (
-    <AppContext value={{ session, chats, reloadChats, touchChat, logout }}>
+    <AppContext value={{ session, chats, models, reloadChats, touchChat, logout }}>
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset className="h-svh overflow-hidden">{children}</SidebarInset>

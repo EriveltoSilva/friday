@@ -1,9 +1,12 @@
 "use client";
 
 /**
- * The start page: the ring, a greeting and the composer. Sending creates
- * the conversation and opens it; the question travels in sessionStorage
- * and the chat page asks it (so the answer streams there).
+ * The start page: the ring, a greeting and the composer.
+ *
+ * Writing: sending creates the conversation and opens it; the question
+ * travels in sessionStorage and the chat page asks it (so the answer
+ * streams there). Speaking: the microphone starts a voice conversation
+ * right here; the ring hears and speaks, and what is said shows below it.
  */
 
 import { useRouter } from "next/navigation";
@@ -13,6 +16,8 @@ import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
 import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { VoiceCaptions } from "@/components/voice-captions";
+import { useVoice } from "@/hooks/use-voice";
 import { type Chat, PENDING, post } from "@/lib/api";
 
 function greeting(name: string): string {
@@ -24,8 +29,10 @@ function greeting(name: string): string {
 export function Home() {
   const { session, reloadChats } = useApp();
   const router = useRouter();
+  const voice = useVoice();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const talking = voice.status !== "off";
 
   async function start(question: string) {
     setBusy(true);
@@ -45,13 +52,26 @@ export function Home() {
     <div className="relative flex h-full flex-col">
       <SidebarTrigger className="absolute top-3 left-3 md:hidden" />
       <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
-        <Ring size={200} state={busy ? "thinking" : "idle"} className="-mb-2" />
-        <h1 className="mb-8 text-center font-serif text-3xl text-foreground/90 sm:text-4xl">
-          {greeting(session.fullName)}
-        </h1>
+        <Ring
+          size={talking ? 260 : 200}
+          state={busy ? "thinking" : "idle"}
+          live={voice.presence}
+          className="-mb-2 transition-[width,height] duration-500"
+        />
+        <div className="mb-8 flex min-h-12 w-full max-w-2xl flex-col items-center justify-center">
+          {talking ? (
+            <VoiceCaptions voice={voice} />
+          ) : (
+            <h1 className="text-center font-serif text-3xl text-foreground/90 sm:text-4xl">
+              {greeting(session.fullName)}
+            </h1>
+          )}
+        </div>
         <div className="w-full max-w-2xl">
-          <Composer onSend={start} busy={busy} />
-          {error && <p className="mt-3 text-center text-sm text-destructive">{error}</p>}
+          <Composer onSend={start} busy={busy} voice={voice} />
+          {(error || voice.error) && (
+            <p className="mt-3 text-center text-sm text-destructive">{error || voice.error}</p>
+          )}
         </div>
       </div>
     </div>
