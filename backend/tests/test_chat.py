@@ -189,6 +189,7 @@ def test_conversation(settings, gemini):
 
     r = client.post(f"/chats/{chat_id}/messages", headers=auth, json={"content": "Olá"})
     assert r.headers["content-type"].startswith("text/event-stream")
+    assert "no-transform" in r.headers["cache-control"]  # never gzipped by a proxy: it must flow
     got = events(r.text)
     assert [e["text"] for e in got if e["type"] == "delta"] == ["Olá, ", "**Ana**."]
     done = got[-1]

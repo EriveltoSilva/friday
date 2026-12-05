@@ -480,6 +480,7 @@ def ask(
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # no-transform: proxies (Next, nginx) must not gzip it, or the pieces arrive all at once
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         background=BackgroundTask(fold_old_messages, chat_id, settings),
     )
