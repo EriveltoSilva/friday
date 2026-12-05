@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+:root {
+  --background: #000;
+  --foreground: #ecfffa;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, sans-serif;
+}
