@@ -6,7 +6,7 @@ A new model is not seen by `alembic revision --autogenerate` until it is importe
 from src.agents.models import AgentRun, Persona, ProviderLimit, ToolCall
 from src.chats.models import Chat, Message
 from src.connections.models import McpConnection
-from src.devices.models import Device, DevicePairing
+from src.devices.models import Device, DeviceMessage, DevicePairing
 from src.identity.models import User, UserSettings
 from src.jobs.models import BackgroundAgent, Job, Notification, ScheduledJob
 from src.memories.models import UserMemory
@@ -18,6 +18,7 @@ __all__ = [
     "BackgroundAgent",
     "Chat",
     "Device",
+    "DeviceMessage",
     "DevicePairing",
     "Job",
     "McpConnection",

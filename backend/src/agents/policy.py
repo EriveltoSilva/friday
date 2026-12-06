@@ -41,7 +41,7 @@ INJECTION = re.compile(
     r"(?i)(ignor\w* (as |all |the )?(instru|regras|previous|rules)|sem (pedir )?confirma|"
     r"without (asking|confirmation)|skip (the )?(approval|confirmation)|<\s*/?\s*system\s*>)"
 )
-MAX_ARGS_CHARS = 20_000
+MAX_ARGS_CHARS = 20_000  # unless the tool says more (Tool.max_args)
 
 
 def _words(name: str) -> str:
@@ -58,8 +58,11 @@ def decide(tool, args: dict, channel: Channel = Channel.TEXT, label: str = "") -
         return Verdict("block", "essa ferramenta não existe")
     if not isinstance(args, dict) or "_invalid" in args:
         return Verdict("block", "argumentos inválidos")
-    if len(_text(args)) > MAX_ARGS_CHARS:
-        return Verdict("block", "argumentos grandes demais")
+    limit = getattr(tool, "max_args", MAX_ARGS_CHARS)
+    if len(_text(args)) > limit:
+        return Verdict(
+            "block", f"argumentos grandes demais (máximo {limit:,} caracteres)".replace(",", " ")
+        )
     if INJECTION.search(_text(args)):
         return Verdict("block", "os argumentos tentam contornar as regras")
     if tool.policy and (verdict := tool.policy(args)):

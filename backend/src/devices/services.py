@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession, get_sessionmaker, utcnow
 from src.core.exceptions import BadRequestException, NotFoundException
-from src.devices import hub
+from src.devices import hub, relay
 from src.devices.models import Device, DevicePairing
 from src.devices.repositories import DeviceRepository
 from src.devices.schemas import DeviceSummary, PairDeviceRequest, PairedResponse, PairingResponse
@@ -97,7 +97,9 @@ class DeviceService:
 
     async def mine(self, user: User) -> list[DeviceSummary]:
         return [
-            DeviceSummary.model_validate(d).model_copy(update={"online": hub.is_online(d.id)})
+            DeviceSummary.model_validate(d).model_copy(
+                update={"online": hub.is_online(d.id) or relay.fresh(d)}
+            )
             for d in await self.devices.mine(user.id)
         ]
 
@@ -106,10 +108,15 @@ class DeviceService:
         if not device or device.revoked_at:
             raise NotFoundException("PC não encontrado")
         device.revoked_at = utcnow()
+        instance = device.instance
         await self.db.commit()
-        for link in hub.online(user.id):
-            if link.device_id == device_id:
-                await link.ws.close(code=4401, reason="desligado pelo utilizador")
+        reason = "desligado pelo utilizador"
+        if hub.local(device_id):
+            await hub.close_here(device_id, reason)
+        elif instance:  # connected to another process: it closes it
+            await relay.send(
+                instance, {"kind": "close", "device_id": str(device_id), "reason": reason}
+            )
 
     async def stop(self, user: User) -> int:
         return await hub.stop(user.id)

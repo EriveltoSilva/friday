@@ -99,12 +99,19 @@ class ChatModelResponse(BaseModel):
     default: bool  # what a conversation uses until it chooses
 
 
-class EngineResponse(BaseModel):
-    """An agent for complex tasks (agents/engines.py): usable only when installed."""
+class PcEngines(BaseModel):
+    online: bool  # the desktop app is connected (paired PC)
+    name: str | None
+    engines: list[str]  # installed on it: claude, codex
 
-    id: str
-    name: str
-    installed: bool
+
+class EnginesResponse(BaseModel):
+    """The agents for complex tasks (agents/engines.py) and where each can run."""
+
+    names: dict[str, str]  # claude -> Claude Code
+    pc: PcEngines
+    server: list[str]  # the server's (an image with them, and docker)
+    server_enabled: bool  # false: the administrator turned it off here (BAIO_ENGINES_ENABLED)
 
 
 class WorkspaceFileSummary(BaseModel):

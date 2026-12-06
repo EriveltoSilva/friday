@@ -40,7 +40,16 @@ async def test_files_stay_in_their_area(ctx):
     assert "procurar" in (await run("search_files", query=" "))["error"]
     assert "cheia" in (await run("write_file", path="big.txt", content="x" * 1_000_001))["error"]
 
+    # a big page in parts: the start, then the rest appended to the same file
+    await run("write_file", path="p.html", content="<!DOCTYPE html>")
+    assert (await run("write_file", path="p.html", content="<p>fim", append=True))["bytes"] == 21
+    assert (await run("read_file", path="p.html"))["text"] == "<!DOCTYPE html><p>fim"
+    assert (await run("write_file", path="p.html", content="novo"))["bytes"] == 4  # replaces
+    room = "x" * 999_990  # with what is there, over the 1 MB quota
+    assert "cheia" in (await run("write_file", path="p.html", content=room, append=True))["error"]
     folder = workspace.area_dir(ctx.settings, ctx.user_id, ctx.workspace())
+    (folder / "p.html").unlink()
+
     (folder / "img.png").write_bytes(b"\x89PNG")
     (folder / ".escondido").write_text("x")
     assert workspace.read_file(folder, "img.png")["binary"] is True
@@ -231,3 +240,13 @@ async def test_plan_steps(ctx):
 
 async def test_files_tool_labels():
     assert file_tools.TOOLS[3].label({"path": "a.md"}) == "Escrevi a.md"
+
+
+def test_a_whole_page_is_not_too_big_for_write_file():
+    from src.agents.policy import decide
+
+    page = {"path": "index.html", "content": "x" * 34_000}  # a real page DeepSeek wrote
+    assert decide(TOOLS["write_file"], page).level == "safe"
+    huge = decide(TOOLS["write_file"], {"path": "a", "content": "x" * 1_000_001})
+    assert huge.level == "block" and "1 000 000" in huge.reason
+    assert decide(TOOLS["read_file"], {"path": "x" * 20_001}).level == "block"

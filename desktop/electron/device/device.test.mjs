@@ -3,6 +3,7 @@ import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { fileCommand, filesCommand, inside } from "./files.mjs";
 import { compileArgs, progressLines } from "./helper.mjs";
@@ -175,4 +176,70 @@ test("filesCommand lists, reads and searches only inside the folders", async () 
   assert.equal((await filesCommand({ action: "list", path: os.tmpdir(), folders })).ok, false);
   const { rm } = await import("node:fs/promises");
   await rm(dir, { recursive: true, force: true });
+});
+
+test("the PC says which agents for complex tasks it has, and runs them only inside the folders", async () => {
+  const { enginesCommand, engineCommand, which } = await import("./engine.mjs");
+  const has = (names) => async (p) => (names.includes(p) ? `/bin/${p}` : null);
+  assert.deepEqual(await enginesCommand({ which: has(["claude"]) }), { ok: true, engines: ["claude"] });
+  assert.deepEqual(await enginesCommand({ which: has([]) }), { ok: true, engines: [] });
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), "baio-engine-"));
+  const folder = path.join(dir, "BAIO", "app");
+  const runs = [];
+  const spawn = (program, args, opts) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => setTimeout(() => child.emit("close", null), 0);
+    child.stdin = {
+      end: (task) => {
+        runs.push({ program, args, cwd: opts.cwd, shell: opts.shell, task });
+        if (task === "demora") return;
+        child.stdout.emit("data", "feito");
+        setTimeout(() => child.emit("close", 0), 0);
+      },
+    };
+    return child;
+  };
+  const deps = { which: has(["claude"]), spawn };
+  const base = { engine: "claude", task: "faz; rm -rf /", folder, folders: [dir], confirmed: true };
+
+  const done = await engineCommand(base, {}, deps);
+  assert.equal(done.ok, true);
+  assert.equal(done.output, "feito");
+  assert.equal(runs[0].cwd, folder);
+  assert.equal(runs[0].task, "faz; rm -rf /"); // on stdin: never in the arguments
+  assert.ok(!runs[0].args.includes("faz; rm -rf /"));
+  assert.ok(existsSync(folder));
+
+  assert.match((await engineCommand({ ...base, confirmed: false }, {}, deps)).error, /sim/);
+  assert.match((await engineCommand({ ...base, engine: "bash" }, {}, deps)).error, /Claude Code ou o Codex/);
+  assert.match((await engineCommand({ ...base, folder: os.tmpdir() }, {}, deps)).error, /pastas autorizadas/);
+  assert.match((await engineCommand({ ...base, engine: "codex" }, {}, deps)).error, /não está instalado/);
+  assert.match((await engineCommand({ ...base, task: " " }, {}, deps)).error, /tarefa/);
+
+  const stop = new AbortController();
+  const waiting = engineCommand({ ...base, task: "demora" }, { signal: stop.signal }, deps);
+  await new Promise((r) => setTimeout(r, 5));
+  stop.abort();
+  assert.match((await waiting).error, /parado/);
+  const late = await engineCommand({ ...base, task: "demora" }, { timeoutMs: 5 }, deps);
+  assert.match(late.error, /demorou/);
+
+  const bin = await mkdtemp(path.join(os.tmpdir(), "baio-bin-"));
+  await writeFile(path.join(bin, "codex"), "");
+  assert.equal(await which("codex", { PATH: bin }, "linux"), path.join(bin, "codex"));
+  await writeFile(path.join(bin, "claude.cmd"), "");
+  assert.equal(await which("claude", { Path: bin, PATHEXT: ".EXE;.CMD" }, "win32"), path.join(bin, "claude.cmd"));
+  assert.equal(await which("nada", { PATH: bin }, "linux"), null);
+});
+
+test("the engine commands reach the PC's powers", async () => {
+  const deps = fakes();
+  deps.engines = async () => ({ ok: true, engines: ["codex"] });
+  deps.engine = async (args) => ({ ok: true, ran: args.engine });
+  await dispatch({ id: "e1", cmd: "engines", args: {} }, deps);
+  await dispatch({ id: "e2", cmd: "engine", args: { engine: "codex" } }, deps);
+  assert.deepEqual(deps.sent, [{ id: "e1", ok: true, engines: ["codex"] }, { id: "e2", ok: true, ran: "codex" }]);
 });

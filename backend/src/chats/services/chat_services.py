@@ -23,7 +23,7 @@ from src.chats.schemas import (
     ChatQuery,
     ChatResponse,
     CreateChatRequest,
-    EngineResponse,
+    EnginesResponse,
     MessageResponse,
     PatchChatRequest,
     PendingConfirmation,
@@ -136,8 +136,9 @@ class ChatService:
         chat = await self.own(user, chat_id)
         return [MessageResponse.model_validate(m) for m in await self.chats.messages(chat.id)]
 
-    def list_engines(self) -> list[EngineResponse]:
-        return [EngineResponse(**e) for e in engines.listed(self.settings)]
+    async def list_engines(self, user: User) -> EnginesResponse:
+        found = await engines.where_installed(self.settings, user.id)
+        return EnginesResponse(names=engines.NAMES, **found)
 
     def list_models(self) -> list[ChatModelResponse]:
         default = model_name(self.settings)

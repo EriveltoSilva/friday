@@ -34,6 +34,7 @@ Effort = Literal["low", "medium", "high"]
 
 
 Engine = Literal["auto", "claude", "codex", "none"]
+EngineWhere = Literal["auto", "pc", "server"]
 
 
 class CrewChoice(BaseModel):
@@ -63,6 +64,7 @@ class SettingsResponse(BaseModel):
     morning_brief: bool = False  # the first conversation of the day starts with a brief
     # the agent for complex tasks (agents/engines.py): whichever is installed, one, or none
     engine: Engine = "auto"
+    engine_where: EngineWhere = "auto"  # on the PC (desktop app), the server, or the PC first
 
 
 # words heard all the time, and other assistants' names: as a wake name they'd wake it by
@@ -93,6 +95,7 @@ class PatchSettingsRequest(BaseModel):
     )
     morning_brief: bool | None = None
     engine: Engine | None = None
+    engine_where: EngineWhere | None = None
 
     @field_validator("wake_name")
     @classmethod

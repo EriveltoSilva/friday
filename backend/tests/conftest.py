@@ -58,7 +58,9 @@ async def settings(migrated_db, monkeypatch) -> AsyncIterator[Settings]:
 
     monkeypatch.setattr(runtime, "embed", no_embedding)
     async with database.get_sessionmaker()() as db:
-        await db.execute(text("TRUNCATE tbl_users, tbl_provider_limits CASCADE"))
+        await db.execute(
+            text("TRUNCATE tbl_users, tbl_provider_limits, tbl_device_messages CASCADE")
+        )
         await db.commit()
     s = Settings(
         database_url=TEST_DB,

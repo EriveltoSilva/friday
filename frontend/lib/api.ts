@@ -68,13 +68,15 @@ export interface UserSettings {
   crew: Record<string, { model: string | null; effort: "low" | "medium" | "high" | null }>;
   morning_brief: boolean; // the day's first conversation starts with a brief
   engine: "auto" | "claude" | "codex" | "none"; // the agent for complex tasks
+  engine_where: "auto" | "pc" | "server"; // on my PC (desktop app), the server, or the PC first
 }
 
-/** An agent for complex tasks (Claude Code, Codex): usable only when installed on the server. */
-export interface Engine {
-  id: string;
-  name: string;
-  installed: boolean;
+/** The agents for complex tasks (Claude Code, Codex) and where each can run. */
+export interface Engines {
+  names: Record<string, string>;
+  pc: { online: boolean; name: string | null; engines: string[] };
+  server: string[];
+  server_enabled: boolean; // false: the administrator turned it off on the server (cloud)
 }
 
 /** A background agent (GET /agents): work the BAIO does while the conversation goes on. */

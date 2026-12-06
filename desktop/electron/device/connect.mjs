@@ -6,7 +6,8 @@
  *               for this PC, kept encrypted (safeStorage), never seen by the page
  *   connect     WS /api/v1/devices/connect?token=…, again after a drop (2 s up to 1 min)
  *   dispatch    (protocol.mjs) {id, cmd, args} -> the helper (windows, ui, act), files, guides; progress
- *               goes back as {id, ev}, the result once as {id, ok, ...}
+ *               goes back as {id, ev}, the result once as {id, ok, ...}; the agent for
+ *               complex tasks (engine.mjs: Claude Code / Codex of this PC)
  *   stop        the PARAR button, Ctrl+Alt+P or the server's "stop": every running
  *               command is aborted
  */
@@ -15,6 +16,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { app, dialog, ipcMain, net, safeStorage, shell } from "electron";
+import { engineCommand, enginesCommand } from "./engine.mjs";
 import { fileCommand, filesCommand, inside } from "./files.mjs";
 import { dispatch } from "./protocol.mjs";
 import { run } from "./helper.mjs";
@@ -47,6 +49,8 @@ export function setupDevice(base, authorize, trusted) {
     run: (cmd, args, opts) => run(helperDir(), cmd, args, opts),
     file: fileCommand,
     files: filesCommand,
+    engines: () => enginesCommand(),
+    engine: (args, opts) => engineCommand(args, opts),
     open: async ({ target, folders }) => {
       if (/^https?:\/\//i.test(String(target))) {
         await shell.openExternal(String(target));

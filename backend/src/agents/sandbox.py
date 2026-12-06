@@ -2,6 +2,7 @@
 
     classify(command) -> ("safe" | "ask" | "block", reason)
     run(settings, folder, command) -> {exit_code, stdout, stderr, timed_out}
+    run_engine(settings, folder, engine, task) -> {exit_code, output, timed_out}
 
 The container (docker) sees only the area's folder (/work), has no network unless the
 settings allow it, and is held to memory, CPU, process and time limits; it is removed
@@ -11,6 +12,7 @@ Each rule has a case in tests/agents/test_sandbox.py.
 """
 
 import asyncio
+import os
 import re
 import shutil
 import uuid
@@ -90,6 +92,72 @@ def docker_args(settings: Settings, folder: Path, command: str, name: str) -> li
         "-e", "HOME=/tmp", "-v", f"{folder}:/work:rw", "-w", "/work",
         settings.sandbox_image, "sh", "-c", command,
     ]  # fmt: skip
+
+
+# The agents for complex tasks (agents/engines.py), in engine_image: fixed arguments, the
+# task on stdin. The container has the network (for its provider) but sees only /work.
+ENGINE_ARGS = {
+    "claude": [
+        "claude", "-p", "--allowedTools", "Write,Read,Edit,Glob,Grep", "--output-format", "text",
+    ],
+    "codex": ["codex", "exec", "--full-auto", "--skip-git-repo-check", "-"],
+}  # fmt: skip
+ENGINE_KEYS = {"claude": ("ANTHROPIC_API_KEY",), "codex": ("OPENAI_API_KEY", "CODEX_API_KEY")}
+OUR_SECRETS = {"JWT_SECRET", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "DATABASE_URL"}
+_engines_running: asyncio.Semaphore | None = None
+
+
+def client_env(environ: dict) -> dict:
+    """The docker client's environment, without our settings and keys (DOCKER_HOST and the
+    engines' keys stay: the container gets only the latter, by name)."""
+    return {k: v for k, v in environ.items() if not k.startswith("BAIO_") and k not in OUR_SECRETS}
+
+
+def engine_args(settings: Settings, folder: Path, engine: str, name: str, environ: dict) -> list:
+    keys = [arg for k in ENGINE_KEYS[engine] if environ.get(k) for arg in ("-e", k)]
+    return [
+        "docker", "run", "--rm", "-i", "--name", name, "--network", "bridge",
+        "--memory", settings.engine_memory, "--cpus", settings.engine_cpus,
+        "--pids-limit", "512", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--user", "1000:1000", "--read-only", "--tmpfs", "/tmp:rw,size=512m",
+        "-e", "HOME=/tmp", *keys, "-v", f"{folder}:/work:rw", "-w", "/work",
+        settings.engine_image, *ENGINE_ARGS[engine],
+    ]  # fmt: skip
+
+
+async def run_engine(settings: Settings, folder: Path, engine: str, task: str) -> dict:
+    """One engine run in its container; at most engine_concurrency at once in this process
+    (the others wait their turn: the worker's agents, not the user, wait)."""
+    global _engines_running
+    if _engines_running is None:
+        _engines_running = asyncio.Semaphore(max(1, settings.engine_concurrency))
+    async with _engines_running:
+        name = f"baio-engine-{uuid.uuid4().hex[:12]}"
+        environ = dict(os.environ)
+        proc = await asyncio.create_subprocess_exec(
+            *engine_args(settings, folder, engine, name, environ),
+            env=client_env(environ),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out, timed_out = await _wait(proc, name, task.encode(), settings.builder_timeout_s)
+        return {"exit_code": proc.returncode, "output": _cut(out), "timed_out": timed_out}
+
+
+async def _wait(proc, name: str, stdin: bytes | None, timeout: float) -> tuple[bytes, bool]:
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(stdin), timeout)
+        return out or b"", False
+    except TimeoutError:  # the container itself must go, not just the docker client
+        killer = await asyncio.create_subprocess_exec(
+            "docker", "kill", name,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )  # fmt: skip
+        await killer.wait()
+        proc.kill()
+        out, _ = await proc.communicate()
+        return out or b"", True
 
 
 def _cut(data: bytes) -> str:

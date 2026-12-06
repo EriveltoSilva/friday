@@ -17,6 +17,7 @@ DEFAULTS = {
     "crew": {},
     "morning_brief": False,
     "engine": "auto",
+    "engine_where": "auto",
 }
 
 

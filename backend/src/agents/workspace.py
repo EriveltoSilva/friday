@@ -112,18 +112,26 @@ def search_files(folder: Path, query: str) -> list[dict]:
 
 
 def write_file(
-    settings: Settings, user_id: uuid.UUID, folder: Path, path: str, content: str
+    settings: Settings,
+    user_id: uuid.UUID,
+    folder: Path,
+    path: str,
+    content: str,
+    append: bool = False,
 ) -> dict:
+    """Create or replace a file; with `append`, add to its end (a big file in parts)."""
     p = _inside(folder, path)
     if p == folder or p.is_dir():
         raise WorkspaceError("diz o nome do ficheiro")
     data = content.encode()
     old = p.stat().st_size if p.is_file() else 0
-    if used_bytes(settings, user_id) - old + len(data) > settings.workspace_quota_mb * 1_000_000:
+    grows = len(data) if append else len(data) - old
+    if used_bytes(settings, user_id) + grows > settings.workspace_quota_mb * 1_000_000:
         raise WorkspaceError("a pasta de trabalho está cheia: apaga ficheiros antigos")
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(data)
-    return {"path": _rel(folder, p), "bytes": len(data)}
+    with p.open("ab" if append else "wb") as f:
+        f.write(data)
+    return {"path": _rel(folder, p), "bytes": p.stat().st_size}
 
 
 def save_bytes(folder: Path, path: str, data: bytes) -> str:

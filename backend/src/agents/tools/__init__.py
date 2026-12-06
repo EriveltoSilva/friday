@@ -54,6 +54,7 @@ class Tool:
     # its own rule, before the general ones (agents/policy.py): a Verdict, or None to go on
     policy: Callable[[dict], object] | None = None
     slow: bool = False  # takes seconds: the voice keeps talking while it runs (NON_BLOCKING)
+    max_args: int = 20_000  # characters of arguments it accepts (write_file: whole pages)
     extra: dict = field(default_factory=dict)
 
     def say(self, args: dict) -> str:

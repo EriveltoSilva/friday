@@ -40,9 +40,8 @@ def write_file(ctx: ToolContext, args: dict) -> dict:
     content = args.get("content")
     if not isinstance(content, str):
         return {"error": "falta o conteúdo (texto)"}
-    return workspace.write_file(
-        ctx.settings, ctx.user_id, _folder(ctx), str(args.get("path", "")), content
-    )
+    path, append = str(args.get("path", "")), args.get("append") is True
+    return workspace.write_file(ctx.settings, ctx.user_id, _folder(ctx), path, content, append)
 
 
 PATH = {
@@ -83,16 +82,24 @@ TOOLS = [
         name="write_file",
         description=(
             "Escreve (cria ou substitui) um ficheiro de texto na pasta de trabalho: documentos "
-            "em markdown, páginas web, código, CSV. O utilizador vê-o e pode descarregá-lo."
+            "em markdown, páginas web, código, CSV. O utilizador vê-o e pode descarregá-lo. "
+            "Um ficheiro grande (uma página completa) vai inteiro numa chamada; se não couber "
+            "na tua resposta, escreve o início e acrescenta o resto com append true, no mesmo "
+            "ficheiro, por ordem (nunca em ficheiros separados para juntar depois)."
         ),
         parameters={
             "type": "object",
-            "properties": {"path": PATH, "content": {"type": "string"}},
+            "properties": {
+                "path": PATH,
+                "content": {"type": "string"},
+                "append": {"type": "boolean", "description": "acrescentar ao fim do ficheiro"},
+            },
             "required": ["path", "content"],
         },
         risk=Risk.WRITE,
         run=write_file,
         label=lambda a: f"Escrevi {a.get('path', '')}",
         voice=False,
+        max_args=1_000_000,  # a whole page, CSS and JS inside (the quota still counts)
     ),
 ]

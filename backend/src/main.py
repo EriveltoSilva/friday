@@ -40,7 +40,13 @@ async def lifespan(app: FastAPI):
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(migrate)
     await ensure_admin(settings)
-    tasks = [asyncio.create_task(_learn_quietly(settings))]
+    from src.devices import relay  # PCs connected to other instances (devices/relay.py)
+
+    tasks = [
+        asyncio.create_task(_learn_quietly(settings)),
+        asyncio.create_task(relay.listen(settings)),
+        asyncio.create_task(relay.heartbeat()),
+    ]
     if settings.worker_enabled:  # background agents and scheduled jobs (src/jobs/queue.py)
         from src.jobs import queue
 

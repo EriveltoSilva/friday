@@ -245,14 +245,27 @@ Code / Codex sem janela).
 - [x] Revisão automática pelo subagente revisor antes de entregar; nada sai da caixa de areia sem o sim
 
 Feito em `agents/pages.py` (`check_page`, também corrido no fim de cada agente) e `agents/tools/build.py`
-(`run_builder`: o agente de código escolhido, fora da caixa de areia, sempre com o sim). A pré-visualização é um
+(`run_builder`: o agente de código escolhido, no PC ou num contentor do servidor, sempre com o sim). A pré-visualização é um
 iframe `sandbox="allow-scripts"` com a página como texto e uma política que não deixa falar com servidores.
 Os ficheiros da conversa e dos agentes descarregam-se (um a um ou em ZIP); um repositório Git fica para depois.
+
 **Agente para tarefas complexas** (`agents/engines.py`, Definições → secção com o mesmo nome): o utilizador escolhe
-Automático (o primeiro instalado), Claude Code, Codex ou Nenhum; só se escolhe o que está instalado no servidor
-(`GET /chats/engines`). Sem nenhum instalado, as Definições avisam e o construtor ouve «não há nenhum motor de
-código instalado» e faz o trabalho na caixa de areia; o mesmo, com o nome, se o escolhido deixar de estar instalado.
-Testado com o Claude Code real: criou `calc.py` e `test_calc.py` (o teste passa) e um `index.html` que passou no
-`check_page`; o Codex não está instalado nesta máquina e devolveu a mensagem certa. O motor não recebe as nossas chaves (`engine_env`). O relatório de um
-agente é a sua última palavra, sem o que foi dizendo pelo caminho.
+**qual** (Automático, Claude Code, Codex, Nenhum) e **onde** (o PC primeiro, no meu PC, no servidor); só se escolhe
+o que está disponível (`GET /chats/engines`).
+- **No PC** (app desktop, `desktop/electron/device/engine.mjs`): o Claude Code ou Codex do utilizador, com a conta
+  dele, numa pasta autorizada; o PC diz que motores tem quando se liga; só estes dois programas, com argumentos fixos
+  e a tarefa pela entrada (nenhuma shell a lê); o sim é verificado nos dois lados. Testado com o Claude Code real.
+- **No servidor** (`sandbox.run_engine`, `docker/engine.Dockerfile`): num contentor que só vê a pasta do agente
+  (utilizador 1000, raiz só de leitura, sem capacidades), com a chave da organização passada pelo nome; um motor só
+  é oferecido com a sua chave definida; no máximo `engine_concurrency` por worker. Testado com a imagem real
+  (isolamento verificado); sem chave de API nesta máquina, o trabalho real no servidor ficou por testar.
+- `BAIO_ENGINES_ENABLED=false` desliga-o **só no servidor** (a nuvem): nas Definições, «No servidor» diz que o
+  administrador desativou a funcionalidade, e o construtor ouve o mesmo. No PC é sempre o utilizador que decide:
+  a máquina e a assinatura são dele.
+- Sem nenhum disponível, as Definições avisam e o construtor ouve «não há nenhum agente de código disponível» e
+  faz o trabalho na caixa de areia.
+- **Escala:** os PCs ligam-se a qualquer instância; os agentes chegam-lhes pelo Postgres (`devices/relay.py`,
+  tabela + `NOTIFY`), sem broker, por isso a API e os workers correm em quantas instâncias forem precisas.
+
+O relatório de um agente é a sua última palavra, sem o que foi dizendo pelo caminho.
 

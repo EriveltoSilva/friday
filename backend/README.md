@@ -62,7 +62,7 @@ Cada módulo segue o mesmo padrão: `routes.py` (HTTP) → `services.py` (lógic
 | `GET /chats/{id}/messages` | as mensagens, por ordem |
 | `POST /chats/{id}/messages` `{content}` | perguntar: a resposta chega em SSE (`delta`, `done`, `error`) |
 | `GET /chats/models` | os modelos para escolher (por agora só o que está em uso está disponível) |
-| `GET /chats/engines` | os agentes para tarefas complexas (Claude Code, Codex) e quais estão instalados |
+| `GET /chats/engines` | os agentes para tarefas complexas (Claude Code, Codex): no meu PC e no servidor |
 | `POST /chats/{id}/voice` `{user, assistant}` | guardar uma volta da conversa de voz |
 | `GET /chats/{id}/files` · `GET /chats/{id}/files/{path}` | o que o agente escreveu na pasta da conversa · descarregar |
 | `GET /agents?chat_id=` · `GET /agents/{id}` | os meus agentes em segundo plano · um, com o relatório |
@@ -93,6 +93,22 @@ Quem responde depende de `BAIO_CHAT_PROVIDER`. Por omissão (`auto`) é a DeepSe
 Gemini com Google Search) e lê páginas públicas (`web_fetch`); os comandos correm numa caixa de areia
 docker sem rede (`run_command`). O trabalho longo vai para agentes em segundo plano, num worker que
 arranca com a API (`BAIO_WORKER_ENABLED`). A voz é sempre Gemini Live.
+
+### Escalar (muitas instâncias)
+
+- **API e workers:** quantas instâncias forem precisas. Os agentes saem da fila com `SKIP LOCKED`
+  (`BAIO_WORKER_CONCURRENCY` por processo); podes ter instâncias só de API (`BAIO_WORKER_ENABLED=false`)
+  e outras só de trabalho.
+- **PCs (app desktop):** cada PC liga-se a uma instância qualquer. Um agente noutra instância chega
+  ao PC pelo Postgres (`devices/relay.py`: uma mensagem na tabela e um `NOTIFY` para essa instância),
+  sem broker. Uma instância que morre deixa de renovar os seus PCs e, ao fim de 3 minutos, contam
+  como desligados.
+- **Agente para tarefas complexas:** no PC do utilizador, o trabalho e a conta são dele. No
+  servidor, corre num contentor por tarefa, no máximo `BAIO_ENGINE_CONCURRENCY` por processo de
+  worker. Para crescer, junta workers.
+- **Ficheiros de trabalho** (`BAIO_WORKSPACE_DIR`): com mais de uma máquina, têm de estar num
+  volume partilhado. O agente escreve no worker e a API serve os ficheiros a partir de outra
+  máquina. O docker de cada worker monta-os a partir desse volume.
 
 ## Voz (Gemini Live)
 

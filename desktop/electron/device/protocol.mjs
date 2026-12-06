@@ -45,6 +45,8 @@ export async function dispatch(msg, deps) {
     } else if (cmd === "file") result = await deps.file(args);
     else if (cmd === "files") result = await deps.files(args);
     else if (cmd === "open") result = await deps.open(args);
+    else if (cmd === "engines") result = await deps.engines();
+    else if (cmd === "engine") result = await deps.engine(args, opts);
     else if (cmd === "capture") result = await deps.run("capture", args, opts);
     else if (cmd === "guide") {
       const seen = await deps.run("ui", { window: args.window }, opts);

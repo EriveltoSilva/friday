@@ -4,10 +4,11 @@ connected (WS /devices/connect) whenever the desktop app runs."""
 import datetime as dt
 import uuid
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from src.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin, utcnow
 
 
 class Device(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -22,6 +23,10 @@ class Device(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     last_seen_at: Mapped[dt.datetime | None]
     revoked_at: Mapped[dt.datetime | None]
+    # the server process its connection is on (devices/relay.py), while connected
+    instance: Mapped[str | None] = mapped_column(String(32), index=True)
+    # the agents for complex tasks installed on it (Claude Code, Codex), told on connecting
+    engines: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
 
 
 class DevicePairing(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -39,3 +44,15 @@ class DevicePairing(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     device_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("tbl_devices.id", ondelete="SET NULL")
     )
+
+
+class DeviceMessage(Base):
+    """A message for one server process (devices/relay.py): a command for a PC connected
+    there, its progress or its result. Read once and deleted; NOTIFY only wakes it."""
+
+    __tablename__ = "tbl_device_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    instance: Mapped[str] = mapped_column(String(32), index=True)
+    body: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow, server_default=func.now())

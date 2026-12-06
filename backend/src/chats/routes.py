@@ -1,6 +1,6 @@
 """GET    /chats?project_id=           my conversations, most recent first
 GET    /chats/models                the models a conversation can use
-GET    /chats/engines               the agents for complex tasks, and which are installed
+GET    /chats/engines               the agents for complex tasks: on my PC, on the server
 POST   /chats          {title?, project_id?, model?}
 GET    /chats/{id}                  with `pending` when a tool waits for confirmation
 PATCH  /chats/{id}     {title?, pinned?, project_id?, model?}
@@ -19,6 +19,8 @@ POST   /chats/{id}/voice/end {started_at?}   the call ended: a memory pass over 
 POST   /chats/intro                 the welcome chat (four questions that start the memory)
 """
 
+import asyncio
+import contextlib
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -35,7 +37,7 @@ from src.chats.schemas import (
     ConfirmToolCallRequest,
     CreateChatRequest,
     EndVoiceCallRequest,
-    EngineResponse,
+    EnginesResponse,
     MessageResponse,
     PatchChatRequest,
     RetryAnswerRequest,
@@ -66,9 +68,37 @@ def sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
 
 
+PING_S = 10.0  # proxies (Next's /api, nginx) close a response that is silent for ~30 s
+PING = ": ping\n\n"  # an SSE comment: the browser ignores it
+
+
+async def with_pings(events: AsyncIterator[dict], every: float = PING_S) -> AsyncIterator[str]:
+    """The events as SSE, and a ping whenever none came for `every` seconds: while the
+    model writes a long tool call (a whole page) or a tool runs, nothing else is sent."""
+    items = aiter(events)
+    nxt = asyncio.ensure_future(anext(items))
+    try:
+        while True:
+            done, _ = await asyncio.wait({nxt}, timeout=every)
+            if not done:
+                yield PING
+                continue
+            try:
+                event = nxt.result()
+            except StopAsyncIteration:
+                return
+            yield sse(event)
+            nxt = asyncio.ensure_future(anext(items))
+    finally:
+        if not nxt.done():  # the browser left: stop the answer as before
+            nxt.cancel()
+            with contextlib.suppress(asyncio.CancelledError, StopAsyncIteration):
+                await nxt
+
+
 def stream(events: AsyncIterator[dict], answers: AnswerService) -> StreamingResponse:
     return StreamingResponse(
-        (sse(e) async for e in events),
+        with_pings(events),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
         background=BackgroundTask(answers.after_answer),
@@ -88,8 +118,8 @@ async def list_models(user: CurrentUser, service: Service) -> list[ChatModelResp
 
 
 @router.get("/engines")
-async def list_engines(user: CurrentUser, service: Service) -> list[EngineResponse]:
-    return service.list_engines()
+async def list_engines(user: CurrentUser, service: Service) -> EnginesResponse:
+    return await service.list_engines(user)
 
 
 @router.post("", status_code=201)

@@ -4,8 +4,9 @@
     PC -> server   {"id", "ev": {...}}                      progress (a step started...)
     PC -> server   {"id", "ok", "error"?, "done": [...], ...}  the result, once
 
-One process holds the connections (WebSockets can't be shared), so the API runs with
-one worker while PCs are connected; requests for a PC that isn't here fail fast.
+Each process holds the connections made to it; a PC connected to another process is
+asked through Postgres (devices/relay.py), so any number of API instances and workers
+can run. No PC of the user connected anywhere: Offline, at once.
 """
 
 import asyncio
@@ -77,6 +78,14 @@ def received(link: Link, msg: dict) -> None:
         fut.set_result(msg)
 
 
+def local(device_id: uuid.UUID) -> Link | None:
+    return _links.get(device_id)
+
+
+def local_ids() -> list[uuid.UUID]:
+    return list(_links)
+
+
 async def ask(
     user_id: uuid.UUID,
     cmd: str,
@@ -84,11 +93,27 @@ async def ask(
     timeout: float,
     on_progress: Callable[[dict], None] | None = None,
 ) -> dict:
-    """Send a command to the user's PC (the one connected last) and wait for its result."""
+    """Send a command to the user's PC (the one connected last, here or on another process)
+    and wait for its result."""
     links = online(user_id)
-    if not links:
+    if links:
+        return await ask_link(links[-1], cmd, args, timeout, on_progress)
+    from src.devices import relay  # lazily: it needs the database
+
+    elsewhere = await relay.online_devices(user_id)
+    if not elsewhere:
         raise Offline
-    link = links[-1]
+    return await relay.ask_remote(elsewhere[0], cmd, args, timeout, on_progress)
+
+
+async def ask_link(
+    link: Link,
+    cmd: str,
+    args: dict,
+    timeout: float,
+    on_progress: Callable[[dict], None] | None = None,
+) -> dict:
+    """A command to a PC connected to this process, and its result."""
     rid = uuid.uuid4().hex
     fut: asyncio.Future = asyncio.get_running_loop().create_future()
     link.waiting[rid] = fut
@@ -107,10 +132,28 @@ async def ask(
 
 
 async def stop(user_id: uuid.UUID) -> int:
-    """Tell every PC of the user to stop what it is doing; how many were told."""
+    """Tell every PC of the user to stop what it is doing, here and on other processes."""
+    from src.devices import relay
+
+    told = await stop_here(user_id)
+    for instance in {d.instance for d in await relay.online_devices(user_id)}:
+        if instance and instance != relay.INSTANCE:
+            await relay.send(instance, {"kind": "stop", "user_id": str(user_id)})
+            told += 1
+    return told
+
+
+async def stop_here(user_id: uuid.UUID) -> int:
     told = 0
     for link in online(user_id):
         with contextlib.suppress(Exception):
             await link.ws.send_json({"id": "stop", "cmd": "stop", "args": {}})
             told += 1
     return told
+
+
+async def close_here(device_id: uuid.UUID, reason: str) -> None:
+    link = _links.get(device_id)
+    if link:
+        with contextlib.suppress(Exception):
+            await link.ws.close(code=4401, reason=reason)

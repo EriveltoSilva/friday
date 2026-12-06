@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 
 from src.core.security import CurrentUser
-from src.devices import hub, services
+from src.devices import hub, relay, services
 from src.devices.schemas import DeviceSummary, PairDeviceRequest, PairedResponse, PairingResponse
 from src.devices.services import DeviceService, get_device_service
 
@@ -58,6 +58,8 @@ async def connect(ws: WebSocket, token: Annotated[str, Query(max_length=128)] = 
     device_id, user_id, name = who
     link = hub.Link(ws=ws, device_id=device_id, user_id=user_id, name=name)
     hub.attach(link)
+    await relay.connected(device_id)
+    learning = asyncio.create_task(_learn_engines(link))
     loop = asyncio.get_running_loop()
     last_seen = loop.time()
     try:
@@ -71,6 +73,18 @@ async def connect(ws: WebSocket, token: Annotated[str, Query(max_length=128)] = 
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
+        learning.cancel()
         hub.detach(link)
         with contextlib.suppress(Exception):
-            await services.seen(device_id)
+            await relay.disconnected(device_id)
+
+
+ENGINES = ("claude", "codex")
+
+
+async def _learn_engines(link: hub.Link) -> None:
+    """Which agents for complex tasks the PC has (an older app doesn't say: none)."""
+    found = await hub.ask_link(link, "engines", {}, 15)
+    engines = [e for e in found.get("engines") or [] if e in ENGINES]
+    with contextlib.suppress(Exception):
+        await relay.save_engines(link.device_id, engines)

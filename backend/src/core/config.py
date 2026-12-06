@@ -127,10 +127,16 @@ class Settings(BaseSettings):
     # (chat, code, research, pc): {"builder": "deepseek-chat", "research": "gemini-2.5-flash"}
     crew_models: dict[str, str] = {}
     timezone: str = "Africa/Luanda"  # scheduled jobs' hours are this clock's
-    # The builder's coding engine (run_builder): Claude Code or Codex when installed, as the
-    # user chooses (agents/engines.py). This sets the server's own instead, used on "auto":
-    # e.g. 'claude -p {task} --output-format text'; empty: only the installed ones
-    builder_command: str = ""
+    # The agents for complex tasks run on the server (agents/engines.py): an image with
+    # Claude Code and/or Codex (backend/docker/engine.Dockerfile); empty: only on the users'
+    # PCs. The keys come from the environment: ANTHROPIC_API_KEY, OPENAI_API_KEY.
+    # the agent for complex tasks on the server (the cloud); on the PC the user decides
+    engines_enabled: bool = True
+    engine_image: str = ""
+    server_engines: list[str] = ["claude", "codex"]  # the ones in the image
+    engine_concurrency: int = 2  # engine containers at once per worker process
+    engine_memory: str = "2g"
+    engine_cpus: str = "2"
     builder_timeout_s: int = 900
     # MCP connections: remote https servers; http and this machine only for development
     mcp_allow_local: bool = False
