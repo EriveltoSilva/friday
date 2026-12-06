@@ -15,10 +15,10 @@ import anyio
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents import loop, runs, runtime
+from src.agents import errors, intro, learning, limits, loop, runs, runtime
 from src.agents.context import build_chat_context
 from src.agents.enums import RunStatus
-from src.agents.memory import extract_memories, relevant_facts
+from src.agents.memory import extract_memories, learn_from_turns, relevant_facts
 from src.agents.models import AgentRun
 from src.agents.prompts import PERSONA
 from src.agents.providers import missing_key, resolve_model
@@ -45,6 +45,7 @@ from src.core.exceptions import (
 )
 from src.identity.models import User
 from src.projects.repositories import ProjectRepository
+from src.skills.repositories import SkillRepository
 
 log = logging.getLogger(__name__)
 RUN_STATUS = {
@@ -61,6 +62,9 @@ class AnswerService:
         self.settings = settings
         self.chats = ChatRepository(db)
         self._saved: tuple[uuid.UUID, uuid.UUID, uuid.UUID] | None = None  # chat, user, message
+        self.user_name = "o utilizador"
+        self.intro_answers = 0  # the welcome chat: the user's answers so far (agents/intro.py)
+        self.intro_over = False
 
     async def _own(self, user: User, chat_id: uuid.UUID) -> Chat:
         chat = await self.chats.get_owned(chat_id, user.id)
@@ -68,15 +72,17 @@ class AnswerService:
             raise NotFoundException("conversa não encontrada")
         return chat
 
-    def _model(self, chat: Chat) -> str:
+    async def _model(self, chat: Chat) -> str:
+        """The chat's model, or the next free one while it is out (agents/limits.py)."""
         model = resolve_model(self.settings, chat.model)
         if key := missing_key(self.settings, model):
             raise NotConfiguredException(f"falta a {key} no backend/.env")
-        return model
+        return await limits.pick(self.settings, model)
 
     async def _context(
         self, chat: Chat, user: User, messages: list[Message], question: str
     ) -> tuple[str, list[dict]]:
+        self.user_name = user.full_name
         persona = await PersonaRepository(self.db).active()
         project = (
             await ProjectRepository(self.db).get_owned(chat.project_id, user.id)
@@ -85,7 +91,7 @@ class AnswerService:
         )
         facts = await relevant_facts(self.db, self.settings, user.id, question)
         await self.db.commit()  # last_used_at of the facts
-        return build_chat_context(
+        system, history = build_chat_context(
             user_name=user.full_name,
             summary=chat.summary,
             recent=messages[chat.summarized :],
@@ -94,7 +100,16 @@ class AnswerService:
             persona=persona.content if persona else PERSONA,
             rules=persona.rules if persona else "",
             facts=[f.content for f in facts],
+            skills=await SkillRepository(self.db).index(self.settings, user.id),
         )
+        if chat.kind == "intro":
+            answers = [m for m in messages if m.role == MessageRole.USER]
+            self.intro_answers = len(answers)
+            skipped = answers and intro.wants_skip(answers[-1].content)
+            n = intro.QUESTIONS if skipped else min(self.intro_answers, intro.QUESTIONS)
+            system += intro.note(n, user.full_name)
+            self.intro_over = n >= intro.QUESTIONS
+        return system, history
 
     async def _close_waiting(self, chat: Chat) -> None:
         """A new question while a tool waits for a yes: that answer ends here, saying the
@@ -131,11 +146,12 @@ class AnswerService:
     ) -> AsyncIterator[dict]:
         """Save the question; return the answer's events, to stream as they come."""
         chat = await self._own(user, chat_id)
-        model = self._model(chat)
+        model = await self._model(chat)
         await self._close_waiting(chat)
+        question = body.content.strip()
+        await learning.on_next_message(chat.id, question)  # was the last answer wrong?
         run = await runs.start(self.settings, chat.id, user.id, model, body.if_busy)
         seq = await self.chats.count_messages(chat.id)
-        question = body.content.strip()
         self.db.add(Message(chat_id=chat.id, seq=seq, role=MessageRole.USER, content=question))
         chat.updated_at = utcnow()
         try:
@@ -156,7 +172,7 @@ class AnswerService:
     ) -> AsyncIterator[dict]:
         """Answer the last question again (the last answer, if any, is replaced)."""
         chat = await self._own(user, chat_id)
-        model = self._model(chat)
+        model = await self._model(chat)
         run = await runs.start(self.settings, chat.id, user.id, model, body.if_busy)
         messages = await self.chats.messages(chat.id)
         if messages and messages[-1].role == MessageRole.ASSISTANT:
@@ -212,7 +228,9 @@ class AnswerService:
         state: dict,
         approve: bool | None = None,
     ) -> AsyncIterator[dict]:
-        ctx = ToolContext(self.settings, user_id, chat_id)
+        ctx = ToolContext(
+            self.settings, user_id, chat_id, run_id=run.id, no_tools=self.intro_answers > 0
+        )
         start = time.monotonic()
         ended = False
         try:
@@ -222,23 +240,24 @@ class AnswerService:
                         yield event
                     state["status"] = "waiting" if state["pending"] else "running"
                 if not state["pending"]:
-                    async for event in loop.run_agent(
-                        ctx, run.id, run.model, system, history, state
-                    ):
+                    async for event in self._run_with_fallback(ctx, run, system, history, state):
                         yield event
             except Exception as e:
                 log.exception("resposta")
                 state["status"] = "failed"
-                yield {"type": "error", "detail": runtime.model_error(e)}
+                yield errors.event(errors.explain(e))
             if state["status"] == "waiting":
                 await runs.pause(run.id, state)
                 ended = True
                 return
             if state["status"] == "cancelled":
-                yield {"type": "error", "detail": "Interrompido."}
+                yield errors.event(errors.CANCELLED)
             saved = await self._save(run, chat_id, user_id, seq, title_from, state, start)
             await runs.finish(run.id, RUN_STATUS.get(state["status"], RunStatus.DONE), state)
             ended = True
+            question = next((h["text"] for h in reversed(history) if h["role"] == "user"), "")
+            message_id = self._saved[2] if self._saved else None
+            await learning.after_run(run.id, user_id, question, state, message_id)
             if saved:
                 yield {"type": "done", "message": saved[0], "title": saved[1]}
         finally:
@@ -246,6 +265,44 @@ class AnswerService:
                 with anyio.CancelScope(shield=True):
                     await self._save(run, chat_id, user_id, seq, title_from, state, start)
                     await runs.finish(run.id, RunStatus.CANCELLED, state)
+
+    async def _run_with_fallback(
+        self, ctx: ToolContext, run: AgentRun, system: str, history: list[dict], state: dict
+    ) -> AsyncIterator[dict]:
+        """The loop on the run's model; when a provider fails (quota, credit, down...), it is
+        noted and the run goes on with the next free model, told what happened and the
+        user's exact words (agents/limits.py). Never after a cancel or a stall."""
+        tried = [run.model]
+        note = ""
+        while True:
+            try:
+                async for event in loop.run_agent(
+                    ctx, run.id, run.model, system + note, history, state
+                ):
+                    yield event
+                return
+            except Exception as e:
+                failure = limits.limit_from(e)
+                if not failure or len(tried) > self.settings.agent_fallbacks:
+                    raise
+                kind, until = failure
+                await limits.mark(limits.key_of(self.settings, run.model, kind), kind, until)
+                nxt = await limits.next_model(self.settings, tried)
+                if not nxt:
+                    raise
+                log.warning("modelo %s indisponível (%s): passa para %s", run.model, kind, nxt)
+                words = next((h["text"] for h in reversed(history) if h["role"] == "user"), "")
+                note = limits.handoff_note(self.user_name, run.model, kind, until, words)
+                yield {
+                    "type": "switch",
+                    "model": nxt,
+                    "detail": f"{limits.model_label(run.model)} {limits.BECAUSE[kind]}: "
+                    f"continua o {limits.model_label(nxt)}.",
+                }
+                if state["text"] and not state["text"].endswith("\n\n"):
+                    state["text"] += "\n\n"
+                run.model = nxt
+                tried.append(nxt)
 
     async def _save(
         self,
@@ -292,7 +349,13 @@ class AnswerService:
             return
         chat_id, user_id, message_id = self._saved
         await fold_old_messages(chat_id, self.settings)
-        await extract_memories(self.settings, user_id, message_id)
+        if not self.intro_answers:  # the welcome chat learns once, at its end
+            await extract_memories(self.settings, user_id, message_id)
+        await learning.learn_ready(self.settings, chat_id)
+        if self.intro_over:  # the welcome chat ended: one memory pass over all of it
+            async with get_sessionmaker()() as db:
+                messages = await ChatRepository(db).messages(chat_id)
+            await learn_from_turns(self.settings, user_id, chat_id, messages)
 
 
 def get_answer_service(db: DbSession, settings: SettingsDep) -> AnswerService:

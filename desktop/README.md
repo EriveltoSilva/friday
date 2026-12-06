@@ -22,8 +22,50 @@ Não há nenhum servidor local de propósito. Uma porta em `localhost` pode ser 
 programa do computador e por qualquer site aberto no browser; o IPC e o protocolo só existem dentro
 desta app. Só a página do próprio palco os pode usar.
 
+## Sessão
+
+A app abre com o login do BAIO (a mesma conta da app web). Quem entra é o processo principal
+(`electron/session.mjs`): guarda o token cifrado com o `safeStorage` do sistema na pasta de dados da
+app e junta-o a cada chamada `/api` (em dev pelo `webRequest`, em produção no proxy `app://`). A
+página nunca vê o token; só pergunta "quem sou?", entra e sai (`window.jarvis.session`). Para sair,
+passa o rato no canto superior direito. O backend pede sessão para o `/state`, `/fs/*`, `/desktop` e
+`/voice/token`.
+
 O `src/lib/stage/api.ts` escolhe o caminho sozinho: dentro da app usa o `window.jarvis`. Os caminhos
 são os do Windows (`C:\Users\...`). Os caminhos do WSL (`/mnt/c/...`) e o `~` também são aceites.
+
+## Este PC nas mãos do BAIO (Windows)
+
+Em **Definições → Este PC** o PC emparelha-se com a conta (sem escrever código: a app usa a própria
+sessão) e fica ligado ao backend por WebSocket (`electron/device/connect.mjs`). O agente pode então
+ver as janelas, ler uma janela e agir nela com um plano curto (ferramentas `pc_*` do backend).
+
+- **Ajudante** `electron/device/helper.cs`: UI Automation, compilado no próprio PC com o `csc.exe` que
+  vem com o Windows (uma vez por versão do código, na pasta de dados da app). Um comando por execução;
+  o resultado em JSON e o progresso em linhas `@` (como o `hands-win` do Jarvis do Eric, reescrito).
+  OCR do Windows (`ocr.ps1`) só quando um botão não aparece na UI Automation.
+- **Nunca** em terminais, PowerShell, regedit, gestores de palavras-passe, ambiente remoto… (a mesma
+  lista do backend, `src/devices/safety.py`); nunca escreve palavras-passe; cliques que apagam, pagam
+  ou enviam só com o sim do utilizador.
+- **Parar:** o botão PARAR (aparece enquanto age), Ctrl+Alt+P, ou simplesmente mexer no rato.
+- **Ver antes:** uma sobreposição transparente (fora das capturas) mostra o alvo de cada passo e as
+  guias do `pc_guide`.
+- **Ficheiros:** só nas pastas autorizadas em Definições, sempre com o sim.
+
+Teste num Windows a sério: `npm run smoke:hands` (abre uma janela de teste, lê, preenche, relê, OCR,
+e confirma as recusas). O CI corre-o no `windows-latest`.
+
+## Instalador e lançamentos
+
+`npm run dist` gera o instalador do Windows em `release/` (electron-builder: NSIS, instala por utilizador
+em `%LOCALAPPDATA%\Programs\BAIO`). O endereço do backend vem de `--backend=URL` ou da variável
+`BAIO_BACKEND_URL` (por omissão `http://127.0.0.1:8000`). `BAIO.exe --smoke=<ficheiro>` abre a app,
+prepara o ajudante do Windows e escreve o resultado: é o que o CI corre depois de instalar.
+
+Lançar uma versão: subir `version` no `package.json` e juntar a entrada em `shared/whatsnew.json` (as
+Novidades), depois `git tag desktop-vX.Y.Z && git push origin desktop-vX.Y.Z`. O workflow
+`desktop-release` confere que tag, versão e Novidades batem certo, instala, arranca e deixa o
+instalador num lançamento em **rascunho** para rever e publicar.
 
 ## Correr
 

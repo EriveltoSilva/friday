@@ -11,8 +11,8 @@ class ChatRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get(self, chat_id: uuid.UUID) -> Chat | None:
-        return await self.db.get(Chat, chat_id)
+    async def get(self, chat_id: uuid.UUID, for_update: bool = False) -> Chat | None:
+        return await self.db.get(Chat, chat_id, with_for_update=for_update)
 
     async def get_owned(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> Chat | None:
         chat = await self.db.get(Chat, chat_id)

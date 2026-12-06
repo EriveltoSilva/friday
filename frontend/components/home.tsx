@@ -19,8 +19,11 @@ import { Composer } from "@/components/composer";
 import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
+import { VoiceFailureCard } from "@/components/voice-failure";
+import { rememberError } from "@shared/errors.ts";
+import type { ClassicEvent } from "@shared/voice/classic.ts";
 import { useVoice } from "@/hooks/use-voice";
-import { type Chat, PENDING, post, type VoiceSaved } from "@/lib/api";
+import { api, type Chat, patch, PENDING, post, type UserSettings, streamAnswer, type VoiceSaved } from "@/lib/api";
 
 function greeting(name: string): string {
   const h = new Date().getHours();
@@ -46,7 +49,24 @@ export function Home() {
     },
     [reloadChats, touchChat],
   );
-  const voice = useVoice({ onTurn: saveTurn });
+  const endCall = useCallback((started_at: string) => {
+    if (spoken.current) void post(`/chats/${spoken.current}/voice/end`, { started_at }).catch(() => {});
+  }, []);
+  // the classic voice: the questions go to the text agent, in a new conversation
+  const askByVoice = useCallback(
+    async (text: string, onEvent: (e: ClassicEvent) => void) => {
+      const first = !spoken.current;
+      if (first) spoken.current = (await post<Chat>("/chats", { model: chosen })).id;
+      await streamAnswer(`/chats/${spoken.current}/messages`, { content: text }, (e) => {
+        if (e.type === "delta") onEvent({ type: "delta", text: e.text });
+        else if (e.type === "confirm") onEvent({ type: "confirm", label: e.call.label });
+        else if (e.type === "error") onEvent({ type: "error", detail: e.detail });
+      });
+      if (first) void reloadChats();
+    },
+    [chosen, reloadChats],
+  );
+  const voice = useVoice({ onTurn: saveTurn, onEnd: endCall, ask: askByVoice });
   const { status, saving } = voice;
 
   // the voice ended: open what was said, as a conversation
@@ -70,6 +90,7 @@ export function Home() {
       router.push(`/chat/${chat.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      rememberError(e instanceof Error ? e.message : String(e), "início");
       setBusy(false);
     }
   }
@@ -95,11 +116,52 @@ export function Home() {
         </div>
         <div className="w-full max-w-2xl">
           <Composer onSend={start} busy={busy} voice={voice} />
-          {(error || voice.error) && (
-            <p className="mt-3 text-center text-sm text-destructive">{error || voice.error}</p>
+          {!talking && <WelcomeCard />}
+          <div className="mt-3">
+            <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
+          </div>
+          {error && (
+            <p className="mt-3 text-center text-sm text-destructive">{error}</p>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** "Conhecer-te": four questions so the BAIO starts remembering the user (until done or skipped). */
+function WelcomeCard() {
+  const router = useRouter();
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    api<UserSettings>("/me/settings").then((s) => setShow(!s.intro_done), () => {});
+  }, []);
+
+  if (!show) return null;
+  return (
+    <div className="mt-4 flex items-center gap-3 rounded-xl border border-border px-4 py-3 text-sm">
+      <span className="flex-1 text-muted-foreground">
+        Ainda não te conheço. Respondes a quatro perguntas rápidas para eu começar a lembrar-me de ti?
+      </span>
+      <button
+        className="text-muted-foreground hover:text-foreground"
+        onClick={() => {
+          setShow(false);
+          void patch("/me/settings", { intro_done: true });
+        }}
+      >
+        Agora não
+      </button>
+      <button
+        className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground"
+        onClick={async () => {
+          const chat = await post<Chat>("/chats/intro", {});
+          router.push(`/chat/${chat.id}`);
+        }}
+      >
+        Começar
+      </button>
     </div>
   );
 }

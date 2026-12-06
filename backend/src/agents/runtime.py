@@ -5,7 +5,6 @@
     embed(settings, text)                            a vector for memory search (or None)
     make_title(settings, question, answer)           a conversation's title
     summarize(settings, summary, messages)           the summary, with older messages folded in
-    model_error(exc)                                 what the user sees when the model fails
 
 The loop that calls tools around these is in loop.py.
 """
@@ -61,14 +60,3 @@ async def make_title(settings: Settings, question: str, answer: str) -> str:
 
 async def summarize(settings: Settings, summary: str, messages: Sequence[Said]) -> str:
     return await complete(settings, prompts.summary_prompt(summary, transcript(messages)))
-
-
-def model_error(e: Exception) -> str:
-    """What the user sees when the model fails: short, no raw JSON (the log has it all)."""
-    code = getattr(e, "code", None) or getattr(getattr(e, "response", None), "status_code", None)
-    if code == 429:
-        return "O modelo está sem quota neste momento (429). Tenta daqui a pouco."
-    if code in (500, 502, 503, 504):
-        return f"O modelo está indisponível ({code}). Tenta daqui a pouco."
-    message = str(getattr(e, "message", None) or e).splitlines()[0][:200]
-    return f"O modelo falhou{f' ({code})' if code else ''}: {message}"

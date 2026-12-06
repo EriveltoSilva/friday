@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     agent_max_steps: int = 8  # model calls: each round of tool calls is one more
     agent_max_seconds: float = 180
     agent_max_tokens: int = 200_000
+    agent_stall_seconds: float = 120  # no piece from the model for this long: stop the answer
+    agent_fallbacks: int = 2  # other models to try when one fails (quota, credit, down...)
     chat_context_chars: int = 60_000  # recent messages sent with each question
     chat_fold_after: int = 40  # more unsummarised messages than this: fold the old ones
     chat_keep_recent: int = 20  # ...keeping this many as they are
@@ -92,6 +94,15 @@ class Settings(BaseSettings):
     # The voice persona, sent as its system instruction.
     persona_file: Path = Path("../agent/CLAUDE.md")
 
+    # ---------------------------------------------------------------- classic voice (local)
+    # Speech to text and text to speech on this server, without Google (uv sync --extra voice).
+    # faster-whisper: tiny|base|small|medium|large-v3-turbo (bigger: better and slower)
+    stt_model: str = "small"
+    stt_device: str = "cpu"  # cpu | cuda
+    stt_compute: str = "int8"  # int8 on cpu; float16 on cuda
+    tts_voice: str = "pt_PT-tugão-medium"  # a Piper voice, downloaded on first use
+    voice_models_dir: Path = Path("data/voices")
+
     # ---------------------------------------------------------------- the stage (local PC)
     # Folders of markdown notes (an Obsidian vault works as-is).
     notes: list[NotesFolder] = []
@@ -106,6 +117,9 @@ class Settings(BaseSettings):
     files_root: Path = Path("/")
     # Let the hands drive the real mouse and keyboard (Windows / WSL only).
     desktop_control: bool = True
+    # More apps the BAIO never touches on a paired PC (executables or words in a window's
+    # title), besides devices/safety.py HANDS_OFF: the bank's core system client, ...
+    hands_off_extra: list[str] = []
 
     @classmethod
     def settings_customise_sources(

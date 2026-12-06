@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.identity.models import User
+from src.identity.models import User, UserSettings
 
 
 class UserRepository:
@@ -30,3 +30,22 @@ class UserRepository:
 
     async def list_all(self) -> list[User]:
         return list((await self.db.scalars(select(User).order_by(User.created_at))).all())
+
+
+class SettingsRepository:
+    def __init__(self, db: AsyncSession):
+        self.db = db
+
+    async def get(self, user_id: uuid.UUID) -> UserSettings | None:
+        return await self.db.get(UserSettings, user_id)
+
+    async def data(self, user_id: uuid.UUID) -> dict:
+        row = await self.get(user_id)
+        return dict(row.data) if row else {}
+
+    async def save(self, user_id: uuid.UUID, data: dict) -> None:
+        row = await self.get(user_id)
+        if row:
+            row.data = data
+        else:
+            self.db.add(UserSettings(user_id=user_id, data=data))

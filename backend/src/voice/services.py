@@ -18,18 +18,27 @@ from google.genai import errors
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents import loop
-from src.agents.context import conversation_so_far
+from src.agents.context import build_chat_context, conversation_so_far
 from src.agents.enums import Channel
 from src.agents.memory import relevant_facts
+from src.agents.prompts import voice_persona
 from src.agents.repositories import PersonaRepository
-from src.agents.tools import ToolContext, gemini_live_declarations
+from src.agents.tools import ToolContext, gemini_live_declarations, slow_tools
 from src.chats.repositories import ChatRepository
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
 from src.core.exceptions import NotConfiguredException, NotFoundException, UpstreamException
 from src.identity.models import User
-from src.voice import prompts
-from src.voice.schemas import RunVoiceToolRequest, VoiceTokenResponse, VoiceToolResponse
+from src.projects.repositories import ProjectRepository
+from src.skills.repositories import SkillRepository
+from src.voice import local, prompts
+from src.voice.schemas import (
+    RunVoiceToolRequest,
+    SpeakRequest,
+    TranscriptionResponse,
+    VoiceTokenResponse,
+    VoiceToolResponse,
+)
 from src.voice.tools import END_CONVERSATION, STAGE_TOOLS
 
 SESSION_TTL = dt.timedelta(minutes=30)  # messages can flow this long on one token
@@ -95,10 +104,10 @@ class VoiceService:
         return await make_token(self.settings, live_config(self.settings, instruction, tools))
 
     async def web_token(self, user: User, chat_id: uuid.UUID | None) -> VoiceTokenResponse:
-        """For the web app: no access to anyone's computer, so no stage tools; it knows
-        who is talking, can search the web and, started inside a conversation, knows
-        what was said in it."""
-        context, question = "", ""
+        """For the web app: no access to anyone's computer, so no stage tools. The same
+        context the text agent gets (persona rules, who is talking, the facts it knows,
+        the procedures, the project), plus how to speak and the conversation so far."""
+        context, question, project_instructions = "", "", ""
         if chat_id:
             chat = await self.chats.get_owned(chat_id, user.id)
             if not chat:
@@ -106,19 +115,39 @@ class VoiceService:
             messages = await self.chats.messages(chat.id)
             context = conversation_so_far(chat.summary, messages[chat.summarized :])
             question = messages[-1].content if messages else ""
+            if chat.project_id:
+                project = await ProjectRepository(self.db).get_owned(chat.project_id, user.id)
+                project_instructions = project.instructions if project else ""
         persona = await PersonaRepository(self.db).active()
         facts = await relevant_facts(self.db, self.settings, user.id, question)
+        skills = await SkillRepository(self.db).index(self.settings, user.id)
         await self.db.commit()
-        instruction = prompts.web_instruction(
-            self.settings,
-            user.full_name,
-            context,
+        shared, _ = build_chat_context(
+            user_name=user.full_name,
+            summary="",
+            recent=[],
+            budget_chars=0,
+            project_instructions=project_instructions,
+            persona=voice_persona(self.settings),
             rules=persona.rules if persona else "",
             facts=[f.content for f in facts],
+            skills=skills,
         )
+        instruction = prompts.web_instruction(shared, context)
         declarations = [END_CONVERSATION, *gemini_live_declarations()]
         tools = [{"function_declarations": declarations}, {"google_search": {}}]
-        return await make_token(self.settings, live_config(self.settings, instruction, tools))
+        token = await make_token(self.settings, live_config(self.settings, instruction, tools))
+        token.slow = slow_tools()
+        return token
+
+    async def transcribe(self, audio: bytes) -> TranscriptionResponse:
+        """The classic voice: what was said, by Whisper on this server."""
+        heard = await local.transcribe(self.settings, audio)
+        return TranscriptionResponse(text=heard.text, seconds=heard.seconds)
+
+    async def speak(self, body: SpeakRequest) -> bytes:
+        """The classic voice: one sentence said by Piper, as a WAV."""
+        return await local.speak(self.settings, body.text)
 
     async def run_tool(self, user: User, body: RunVoiceToolRequest) -> VoiceToolResponse:
         """A tool the voice model asked for in the web app: run and recorded here, like text."""

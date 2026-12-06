@@ -45,18 +45,6 @@ def test_context_keeps_the_newest_that_fit():
     assert "olá" not in conversation_so_far("", [said("user", "olá")], limit=5)
 
 
-def test_model_errors_are_short():
-    class Quota(Exception):
-        code = 429
-
-    class Down(Exception):
-        code = 503
-
-    assert "429" in runtime.model_error(Quota())
-    assert "indisponível (503)" in runtime.model_error(Down())
-    assert runtime.model_error(ValueError("linha 1\nlinha 2")) == "O modelo falhou: linha 1"
-
-
 async def test_title_falls_back_to_the_question(monkeypatch):
     async def broken(settings, prompt):
         raise RuntimeError("sem rede")

@@ -18,9 +18,13 @@ from src.core.config import get_settings
 from src.core.database import migrate
 from src.core.database.seeds import ensure_admin
 from src.core.exceptions.handlers import register_exception_handlers
+from src.devices.routes import router as devices_router
 from src.identity.routes import admin_router as users_admin_router
+from src.identity.routes import settings_router
 from src.memories.routes import router as memories_router
 from src.projects.routes import router as projects_router
+from src.skills.routes import admin_router as skills_admin_router
+from src.skills.routes import router as skills_router
 from src.stage.routes import desktop_router, files_router
 from src.stage.routes import router as stage_router
 from src.voice.routes import router as voice_router
@@ -34,7 +38,21 @@ async def lifespan(app: FastAPI):
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(migrate)
     await ensure_admin(settings)
+    sweeper = asyncio.create_task(_learn_quietly(settings))
     yield
+    sweeper.cancel()
+
+
+async def _learn_quietly(settings) -> None:
+    """Procedures from requests nobody answered for a while (agents/learning.py)."""
+    from src.agents import learning
+
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await learning.sweep(settings)
+        except Exception:  # pragma: no cover - logged, and tried again in a minute
+            logging.getLogger(__name__).exception("aprender procedimentos")
 
 
 settings = get_settings()
@@ -61,9 +79,13 @@ for router in [
     chats_router,
     projects_router,
     memories_router,
+    settings_router,
+    skills_router,
+    skills_admin_router,
     users_admin_router,
     persona_admin_router,
     voice_router,
+    devices_router,
     stage_router,
     files_router,
     desktop_router,

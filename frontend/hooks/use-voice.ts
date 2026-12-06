@@ -15,62 +15,105 @@
  * backend puts it in the token); `onTurn` gets every finished turn, to save
  * it in the history. The turns are handed over one at a time, in order.
  * The tools the voice model asks for (other than ending the conversation)
- * run in the backend: POST /voice/tools.
+ * run in the backend: POST /voice/tools. When the conversation fails, `failure`
+ * says why (key, quota, network, dropped, mic) for <VoiceFailureCard>.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { post } from "@/lib/api";
+import { ApiError, api, post, postForBytes, type UserSettings } from "@/lib/api";
 import type { Presence, PresenceState } from "@/lib/ring/voice";
-import { LiveVoice, type LiveStatus } from "@/lib/voice/live";
+import { connectGemini, LiveVoice, type LiveStatus, type VoiceFailure } from "@/lib/voice/live";
+import { rememberError } from "@shared/errors.ts";
+import { ClassicVoice, type ClassicEvent } from "@shared/voice/classic.ts";
+
+export type VoiceMode = "live" | "classic";
 
 export interface Voice {
   status: LiveStatus;
   state: PresenceState | null; // null = no conversation
   captions: { user: string; assistant: string };
   error: string;
+  /** Why the last conversation failed (null: it didn't), for the way-out card. */
+  failure: VoiceFailure | null;
+  dismiss: () => void;
+  /** The engine of the conversation (the last one, when off): Gemini Live or the classic voice. */
+  mode: VoiceMode;
+  /** Tell the user something at the next calm moment of the conversation. */
+  note: (text: string) => void;
   presence: React.RefObject<Presence | null>;
   toggle: () => void;
   /** Resolves once every turn so far has been handed to onTurn (and saved). */
   saving: () => Promise<void>;
 }
 
-/** Gemini's reasons, in words for the user. */
-function explain(reason: string): string {
-  if (/quota|exhausted|429/i.test(reason)) return "A voz está sem quota no Gemini neste momento.";
-  if (/permission|notallowed|denied/i.test(reason)) return "O browser não deu acesso ao microfone.";
-  if (/notfound|device/i.test(reason)) return "Não encontrei nenhum microfone.";
-  if (/inatividade/.test(reason)) return "Conversa de voz terminada por inatividade.";
-  return reason;
-}
-
 interface Options {
   chatId?: string;
   onTurn?: (user: string, assistant: string) => Promise<void>;
+  /** The call ended and every turn was saved: `startedAt` is when it began (for the memory pass). */
+  onEnd?: (startedAt: string) => void;
+  /** The classic voice asks the text agent through this (the page shows the answer as typed). */
+  ask?: (text: string, onEvent: (e: ClassicEvent) => void) => Promise<void>;
 }
 
-export function useVoice({ chatId, onTurn }: Options = {}): Voice {
+export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
   const [status, setStatus] = useState<LiveStatus>("off");
   const [state, setState] = useState<PresenceState | null>(null);
   const [captions, setCaptions] = useState({ user: "", assistant: "" });
   const [error, setError] = useState("");
+  const [failure, setFailure] = useState<VoiceFailure | null>(null);
   const presence = useRef<Presence | null>(null);
   const live = useRef<LiveVoice | null>(null);
+  const classic = useRef<ClassicVoice | null>(null);
+  const engine = useRef<LiveVoice | ClassicVoice | null>(null); // the one in use
+  const [mode, setMode] = useState<VoiceMode>("live");
   const options = useRef<Options>({});
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const startedAt = useRef<string | null>(null); // the call in progress began then
 
   useEffect(() => {
-    options.current = { chatId, onTurn };
-  }, [chatId, onTurn]);
+    options.current = { chatId, onTurn, onEnd, ask };
+  }, [chatId, onTurn, onEnd, ask]);
 
   useEffect(() => {
+    const shown = {
+      onPresence: (p: Presence | null) => {
+        presence.current = p;
+        setState(p?.state ?? null); // React skips the render when it didn't change
+      },
+      onCaption: (who: "user" | "assistant", text: string) => setCaptions((c) => ({ ...c, [who]: text })),
+      onStatus: (s: LiveStatus, detail?: string, failed?: VoiceFailure) => {
+        setStatus(s);
+        if (s === "connecting") {
+          setError("");
+          setFailure(null);
+          setCaptions({ user: "", assistant: "" });
+          startedAt.current = new Date().toISOString();
+        }
+        if (s === "off" && startedAt.current) {
+          const began = startedAt.current;
+          startedAt.current = null;
+          void queue.current.then(() => options.current.onEnd?.(began));
+        }
+        if (s === "off" && detail) setError(detail);
+        if (s === "off" && failed) {
+          setFailure(failed);
+          rememberError(`${detail ?? ""} (${failed})`, "voz");
+        }
+      },
+    };
     const v = new LiveVoice({
+      ...shown,
       getToken: () =>
-        post<{ token: string; model: string }>("/voice/web-token", { chat_id: options.current.chatId ?? null }),
+        post<{ token: string; model: string; slow: string[] }>("/voice/web-token", {
+          chat_id: options.current.chatId ?? null,
+        }),
+      connect: connectGemini,
       // search_history, remember...: run by the backend, checked and recorded like the text's
-      onTool: async (name, args) =>
-        (await post<{ result: unknown }>("/voice/tools", { name, args, chat_id: options.current.chatId ?? null }))
-          .result,
+      onTool: async (name, args, signal) => {
+        const body = JSON.stringify({ name, args, chat_id: options.current.chatId ?? null });
+        return (await api<{ result: unknown }>("/voice/tools", { method: "POST", body, signal })).result;
+      },
       onTurn: (user, assistant) => {
         queue.current = queue.current.then(async () => {
           try {
@@ -80,32 +123,54 @@ export function useVoice({ chatId, onTurn }: Options = {}): Voice {
           }
         });
       },
-      onPresence: (p) => {
-        presence.current = p;
-        setState(p?.state ?? null); // React skips the render when it didn't change
-      },
-      onCaption: (who, text) => setCaptions((c) => ({ ...c, [who]: text })),
-      onStatus: (s, detail) => {
-        setStatus(s);
-        if (s === "connecting") {
-          setError("");
-          setCaptions({ user: "", assistant: "" });
+    });
+    // the classic voice: speech to text and the voice on our server (Whisper, Piper), the
+    // answer from the text agent; without Piper there, the browser's own voice
+    let serverVoice = true;
+    const c = new ClassicVoice({
+      ...shown,
+      transcribe: async (wav, signal) =>
+        (await api<{ text: string }>("/voice/transcribe", { method: "POST", body: wav, signal, headers: { "Content-Type": "audio/wav" } })).text,
+      speak: async (text, signal) => {
+        if (!serverVoice) return null;
+        try {
+          return await postForBytes("/voice/speak", { text }, signal);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 501) serverVoice = false;
+          return null;
         }
-        if (s === "off" && detail) setError(explain(detail));
       },
+      ask: (text, onEvent) => options.current.ask?.(text, onEvent) ?? Promise.resolve(),
     });
     live.current = v;
-    return () => v.stop();
+    classic.current = c;
+    return () => {
+      v.stop();
+      c.stop();
+    };
   }, []);
 
   const toggle = useCallback(() => {
-    const v = live.current;
-    if (!v) return;
-    if (v.status === "off") void v.start();
-    else v.stop();
+    const running = engine.current;
+    if (running && running.status !== "off") return running.stop();
+    void (async () => {
+      // the user's choice (Definições, or the card after Live failed); auto starts with Live
+      const settings = await api<UserSettings>("/me/settings").catch(() => null);
+      const useClassic = settings?.voice_mode === "classic" && !!options.current.ask;
+      const next = useClassic ? classic.current : live.current;
+      if (!next || next.status !== "off") return;
+      engine.current = next;
+      setMode(useClassic ? "classic" : "live");
+      await next.start();
+    })();
   }, []);
 
   const saving = useCallback(() => queue.current, []);
+  const dismiss = useCallback(() => {
+    setFailure(null);
+    setError("");
+  }, []);
+  const note = useCallback((text: string) => engine.current?.note(text), []);
 
-  return { status, state, captions, error, presence, toggle, saving };
+  return { status, state, captions, error, failure, dismiss, mode, note, presence, toggle, saving };
 }

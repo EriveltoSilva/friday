@@ -63,7 +63,8 @@ import {
   renderRows,
   textView,
 } from "./explorer";
-import { LiveVoice, type LiveStatus } from "./live";
+import type { LiveStatus } from "./live";
+import { Talk } from "./talk";
 import { type HandReading, type Landmark, handSpeed, isClawPose, readHand } from "./hands";
 import {
   type ModelScene,
@@ -113,6 +114,7 @@ export interface StageEngineOptions {
   onDesktopMode?: (on: boolean) => void; // the page shows the desktop-mode HUD
   onVoice?: (status: LiveStatus) => void; // a voice conversation is on / off
   onCaption?: (who: "user" | "assistant", text: string) => void; // what was just said
+  onWake?: (listening: boolean) => void; // the wake phrase is being listened for
 }
 
 export class StageEngine {
@@ -130,7 +132,7 @@ export class StageEngine {
   private mouseT = 0;
 
   private voice = new VoiceSignal(); // presence -> smooth animation signals, mic, thinking sound
-  private live: LiveVoice; // the spoken conversation (Gemini Live)
+  readonly talk: Talk; // the spoken conversation (Live or classic), the wake phrase, the shortcut
   private rings = new Map<number, RingCanvas>();
   private models = new Map<number, ModelScene>();
   private presented: Item | null = null;
@@ -162,21 +164,23 @@ export class StageEngine {
 
   constructor(private readonly opts: StageEngineOptions) {
     this.camera = new Camera(opts.video);
-    this.live = new LiveVoice({
+    this.talk = new Talk({
       onPresence: (p) => this.voice.setLive(p),
       onCaption: (who, text) => this.opts.onCaption?.(who, text),
-      onTool: (name, args) => this.runTool(name, args),
       onStatus: (status, detail) => {
         this.opts.onVoice?.(status);
         if (status === "on") this.toast("a ouvir… fala à vontade (V ou orb Voz para terminar)", 2500);
         if (status === "off" && detail) this.toast(`voz: ${detail}`, 3000);
       },
+      onWakeListening: (on) => this.opts.onWake?.(on),
+      runTool: (name, args) => this.runTool(name, args),
     });
   }
 
   // ================================================================ lifecycle
 
   async start(): Promise<void> {
+    void this.talk.apply(); // the user's voice settings: wake phrase, shortcut
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("mousemove", this.onMouseMove);
     window.addEventListener("mousedown", this.onMouseDown);
@@ -225,7 +229,7 @@ export class StageEngine {
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.timerId);
     this.desktop?.release();
-    this.live.stop();
+    this.talk.stop();
     this.voice.sound.update(false);
     window.clearInterval(this.presenceTimer);
     window.removeEventListener("keydown", this.onKey);
@@ -453,7 +457,7 @@ export class StageEngine {
     }
     const defs: ItemDef[] = this.config.orbs.map((orb, i) => {
       if (orb.kind === "voice") {
-        return { title: orb.title || "Voz", body: this.live.status === "off" ? "falar comigo" : "terminar", orb: "voice" };
+        return { title: orb.title || "Voz", body: this.talk.status === "off" ? "falar comigo" : "terminar", orb: "voice" };
       }
       if (orb.kind === "desktop") {
         return { title: orb.title || "Computador", body: "a mão é o rato", orb: "desktop" };
@@ -1123,12 +1127,12 @@ export class StageEngine {
   // ---------------------------------------------------------------- voice
 
   private toggleVoice(): void {
-    if (this.live.status !== "off") return this.live.stop();
+    if (this.talk.status !== "off") return this.talk.toggle();
     if (!this.config.orbs.some((o) => o.kind === "voice")) {
       return this.toast("voz indisponível: a API não tem a voz configurada", 3500);
     }
     if (!this.findRing()) this.summonRing(); // the ring shows who is talking
-    void this.live.start();
+    this.talk.toggle();
   }
 
   /**
@@ -1875,11 +1879,8 @@ export class StageEngine {
       "Diz o resumo em 2 ou 3 frases curtas e mostra-o com show_card " +
       "(título curto, corpo com 3 tópicos de uma linha). Não leias o texto em voz alta. " +
       `Conteúdo:\n${got.text.slice(0, 20000)}`;
-    if (this.live.status === "off") {
-      if (!this.findRing()) this.summonRing();
-      void this.live.start();
-    }
-    this.live.ask(prompt, `✊ resume: ${got.title}`);
+    if (this.talk.status === "off" && !this.findRing()) this.summonRing();
+    this.talk.summarize(prompt, `✊ resume: ${got.title}`);
   }
 
   private endGrab(it: Item, id: number, cur: Cursor): void {

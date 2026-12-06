@@ -12,6 +12,8 @@ token and everything after it stay the same (accounts are matched by email).
 """
 
 import datetime as dt
+import hashlib
+import hmac
 import logging
 import secrets
 import uuid
@@ -56,6 +58,16 @@ def _random_secret() -> str:
 
 def _jwt_secret(settings: Settings) -> str:
     return settings.jwt_secret.get_secret_value() if settings.jwt_secret else _random_secret()
+
+
+def sign(settings: Settings, text: str) -> str:
+    """An HMAC of `text` with a key derived from the server's secret (organisation skills)."""
+    key = hashlib.sha256(f"skills:{_jwt_secret(settings)}".encode()).digest()
+    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+
+
+def signed(settings: Settings, text: str, signature: str | None) -> bool:
+    return bool(signature) and hmac.compare_digest(sign(settings, text), signature or "")
 
 
 def create_access_token(user: User, settings: Settings) -> str:

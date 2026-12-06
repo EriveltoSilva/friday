@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useArmed } from "@/components/ui/confirm";
 import { patch, type Project, remove } from "@/lib/api";
 import { ago } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -41,8 +42,9 @@ export function ProjectsPage() {
     await reloadProjects();
   }
 
+  const { armed, press } = useArmed();
+
   async function destroy(p: Project) {
-    if (!window.confirm(`Apagar o projeto "${p.name}"? As conversas ficam, fora do projeto.`)) return;
     await remove(`/projects/${p.id}`);
     await Promise.all([reloadProjects(), reloadChats()]);
   }
@@ -135,9 +137,9 @@ export function ProjectsPage() {
                       {p.pinned ? "Desafixar" : "Fixar"}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => void destroy(p)}>
+                    <DropdownMenuItem variant="destructive" onSelect={(e) => press(p.id, e) && void destroy(p)}>
                       <Trash2 />
-                      Apagar
+                      {armed(p.id) ? "Confirmar? (as conversas ficam)" : "Apagar"}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

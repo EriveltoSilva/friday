@@ -108,7 +108,16 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
     await client.put("/admin/persona", headers=auth, json=persona)
     await client.post("/voice/web-token", headers=auth, json={})
     names = [d["name"] for d in seen["tools"][0]["function_declarations"]]
-    assert names == ["end_conversation", "search_history", "remember"]  # never `forget`
+    assert names == [
+        "end_conversation",
+        "search_history",
+        "remember",
+        "use_skill",
+        "pc_windows",
+        "pc_look",
+        "pc_act",
+        "pc_guide",
+    ]  # no forget
     remember = seen["tools"][0]["function_declarations"][2]
     assert remember["parameters"]["type"] == "OBJECT"
     assert "Sê breve." in seen["system_instruction"]
@@ -122,7 +131,7 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
     )
     assert r.json() == {"result": {"saved": "Vai a Benguela amanhã"}}
     r = await client.post("/voice/tools", headers=auth, json={"name": "forget", "args": {}})
-    assert "não está disponível por voz" in r.json()["result"]["error"]
+    assert "pede-o por texto" in r.json()["result"]["error"]
     r = await client.post("/voice/tools", headers=auth, json={"name": "nada"})
     assert "error" in r.json()["result"]
 
@@ -144,3 +153,44 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
         "/voice/tools", headers=rui, json={"name": "remember", "chat_id": chat_id}
     )
     assert r.status_code == 404
+
+
+async def test_web_voice_shares_the_text_context(settings, client, agent, monkeypatch):
+    """The voice gets what the text agent gets (procedures, project) plus how to speak,
+    and a slow tool is declared NON_BLOCKING and listed for the client."""
+    import dataclasses
+
+    from src.agents import tools as agent_tools
+    from src.voice.prompts import VOICE_GUIDANCE
+
+    seen: dict = {}
+
+    async def make_token(s, config):
+        seen.update(config)
+        return VoiceTokenResponse(token="t", model="m", expires=dt.datetime.now(dt.UTC))
+
+    monkeypatch.setattr(voice, "make_token", make_token)
+    slow = dataclasses.replace(agent_tools.TOOLS["search_history"], slow=True)
+    monkeypatch.setitem(agent_tools.TOOLS, "search_history", slow)
+    auth = await signup(client)
+    body = {
+        "name": "Relatório semanal",
+        "description": "Quando pedirem o relatório",
+        "body": "1. Abrir o relatório e rever.",
+    }
+    assert (await client.post("/skills", headers=auth, json=body)).status_code == 201
+    project = await client.post(
+        "/projects", headers=auth, json={"name": "Crédito", "instructions": "Fala de crédito."}
+    )
+    chat_id = (
+        await client.post("/chats", headers=auth, json={"project_id": project.json()["id"]})
+    ).json()["id"]
+
+    r = await client.post("/voice/web-token", headers=auth, json={"chat_id": chat_id})
+    assert r.json()["slow"] == ["search_history", "pc_look", "pc_act"]
+    instruction = seen["system_instruction"]
+    assert VOICE_GUIDANCE in instruction
+    assert "## Procedimentos que conheces" in instruction and "relatorio-semanal" in instruction
+    assert "Fala de crédito." in instruction
+    declared = {d["name"]: d.get("behavior") for d in seen["tools"][0]["function_declarations"]}
+    assert declared["search_history"] == "NON_BLOCKING" and declared["remember"] == "BLOCKING"

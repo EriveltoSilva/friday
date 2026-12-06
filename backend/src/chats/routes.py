@@ -12,6 +12,8 @@ POST   /chats/{id}/tool-calls/{call_id}/confirm {approve}   yes or no to an irre
 POST   /chats/{id}/cancel           stop the agent (what it wrote so far is kept)
 POST   /chats/{id}/voice    {user, assistant}
        save a turn of a voice conversation (its transcription) -> {messages, title}
+POST   /chats/{id}/voice/end {started_at?}   the call ended: a memory pass over its turns
+POST   /chats/intro                 the welcome chat (four questions that start the memory)
 """
 
 import json
@@ -29,6 +31,7 @@ from src.chats.schemas import (
     ChatResponse,
     ConfirmToolCallRequest,
     CreateChatRequest,
+    EndVoiceCallRequest,
     MessageResponse,
     PatchChatRequest,
     RetryAnswerRequest,
@@ -37,7 +40,12 @@ from src.chats.schemas import (
     VoiceTurnResponse,
 )
 from src.chats.services.answer_services import AnswerService, get_answer_service
-from src.chats.services.chat_services import ChatService, fold_old_messages, get_chat_service
+from src.chats.services.chat_services import (
+    ChatService,
+    fold_old_messages,
+    get_chat_service,
+    learn_from_call,
+)
 from src.core.config import SettingsDep
 from src.core.security import CurrentUser
 
@@ -77,6 +85,11 @@ async def list_models(user: CurrentUser, service: Service) -> list[ChatModelResp
 @router.post("", status_code=201)
 async def create_chat(body: CreateChatRequest, user: CurrentUser, service: Service) -> ChatResponse:
     return await service.create_chat(user, body)
+
+
+@router.post("/intro", status_code=201)
+async def start_intro(user: CurrentUser, service: Service) -> ChatResponse:
+    return await service.start_intro(user)
 
 
 @router.get("/{chat_id}")
@@ -148,3 +161,17 @@ async def save_voice_turn(
     saved = await service.save_voice_turn(user, chat_id, body)
     background.add_task(fold_old_messages, chat_id, settings)
     return saved
+
+
+@router.post("/{chat_id}/voice/end", status_code=202)
+async def end_voice_call(
+    chat_id: uuid.UUID,
+    user: CurrentUser,
+    service: Service,
+    settings: SettingsDep,
+    background: BackgroundTasks,
+    body: EndVoiceCallRequest | None = None,
+) -> None:
+    owner = await service.end_voice_call(user, chat_id)
+    started = body.started_at if body else None
+    background.add_task(learn_from_call, settings, owner, chat_id, started)

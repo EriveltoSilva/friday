@@ -20,7 +20,7 @@ plugin registries or event buses. Add structure only when a concrete need appear
 
 ```bash
 docker compose up -d          # PostgreSQL on 127.0.0.1:5433 (databases jarvis and jarvis_test)
-uv sync                       # install
+uv sync                       # install (uv sync --extra voice: the classic voice's models)
 uv run task dev               # API with auto-reload on 127.0.0.1:8000; migrates on start
 open http://127.0.0.1:8000/api/v1/docs
 
@@ -45,17 +45,24 @@ backend/
 │   │   │                    models_registry.py, seeds.py
 │   │   ├── exceptions/      AppException and subclasses; handlers.py
 │   │   ├── security.py      passwords, JWT, CurrentUser
+│   │   ├── redact.py        redact(text), redact_args(args): keys, tokens, emails, long numbers
 │   │   └── filesystem.py    safe_join, resolve, find_places (paths on this computer)
 │   ├── auth/                signup, login, me, password            /auth/*
-│   ├── identity/            users and roles; managing them          /admin/users/*
+│   ├── identity/            users, roles, settings                  /admin/users/*, /me/settings
 │   ├── chats/               conversations and messages, streaming   /chats/*
 │   ├── projects/            conversations grouped, with instructions /projects/*
 │   ├── agents/              the agent: providers, tools, the loop, runs, memory,
 │   │                        the persona (versioned)                 /admin/persona/*
 │   ├── memories/            what the BAIO knows about each user     /me/memories/*
-│   ├── voice/               Gemini Live tokens                      /voice/*
+│   ├── skills/              procedures: mine, learned (validated), the organisation's
+│   │                        (signed), installed from GitHub        /skills/*, /admin/skills/*
+│   ├── devices/             PCs paired with a user, their WebSocket /devices/*
+│   │                        (hub.py: the protocol; safety.py: apps never touched, risky clicks)
+│   ├── voice/               Gemini Live tokens; the classic voice   /voice/*
+│   │                        (Whisper + Piper here, `--extra voice`)
 │   └── stage/               the desktop stage and this PC: presence, board, notes,
 │                            media, file explorer, mouse/keyboard    /config, /fs/*, ...
+│                            (/state, /fs/*, /desktop need a session)
 └── tests/                   mirrors src/ (tests/<module>/test_*.py)
 ```
 
@@ -90,14 +97,19 @@ desktop) share.
 | `providers/` | one module per model provider (`stream`, `complete`); which one answers |
 | `prompts.py` | the persona and the prompts of small jobs (titles, summaries) |
 | `context.py` | pure functions that build what the model sees from a conversation |
-| `runtime.py` | `stream_answer`, `complete`, `embed`, `make_title`, `summarize`, `model_error` |
+| `runtime.py` | `stream_answer`, `complete`, `embed`, `make_title`, `summarize` |
+| `errors.py` | the error catalog: stable codes (E10…) and short pt-PT lines; `explain(exc)`, `event(error)` |
 | `tools/` | the tools, each with a risk: read, write, irreversible (needs the user's yes) |
-| `loop.py` | model → tools → model, within the limits of a run (steps, seconds, tokens) |
+| `loop.py` | model → tools → model, within the limits of a run (steps, seconds, tokens, stalls); the loop guard |
+| `policy.py` | the verdict before every tool: safe, ask (confirmation), block |
+| `filters.py` | what the model streams but the user never sees |
+| `limits.py` | providers out of quota/credit/down (`tbl_provider_limits`) and the fallback model |
 | `runs.py` | one run at a time per conversation (queue, cancel, reject), the tool audit |
 | `memory.py` | facts about the user: the relevant ones for an answer, the extraction after it |
 | `models.py` | `Persona` (versioned), `AgentRun`, `ToolCall` |
 
-It never imports a domain's services; domains call it. Skills (PRD) grow here as `skills/`.
+It never imports a domain's services; domains call it. `learning.py` proposes procedures
+learned from a run (src/skills holds them); `tools/skills.py` lets the agent follow them.
 
 ## Key patterns
 
@@ -146,7 +158,7 @@ add `limit`/`offset` query params in a `<Entity>Query`, and a page wrapper then,
 ### Streaming
 
 `POST /chats/{id}/messages` (and `/retry`, `/tool-calls/{id}/confirm`) answer in
-server-sent events: `delta`, `tool`, `confirm`, `error`, `done`. The service saves the question,
+server-sent events: `delta`, `tool`, `confirm`, `error` (`detail` + `code`), `done`. The service saves the question,
 then returns an async iterator of event dicts; the route frames them (`data: ...\n\n`)
 with `Cache-Control: no-transform` so proxies don't buffer. Anything written after the
 response started uses its own session (`get_sessionmaker()()`), never the request's.

@@ -58,7 +58,7 @@ async def settings(migrated_db, monkeypatch) -> AsyncIterator[Settings]:
 
     monkeypatch.setattr(runtime, "embed", no_embedding)
     async with database.get_sessionmaker()() as db:
-        await db.execute(text("TRUNCATE tbl_users CASCADE"))
+        await db.execute(text("TRUNCATE tbl_users, tbl_provider_limits CASCADE"))
         await db.commit()
     s = Settings(
         database_url=TEST_DB,
@@ -163,6 +163,8 @@ def workspace(tmp_path: Path) -> Path:
 @pytest.fixture
 def stage_settings(workspace: Path) -> Iterator[Settings]:
     from src.core.config import NotesFolder
+    from src.core.security import get_current_user
+    from src.identity.models import User
     from src.stage.services import board_services
 
     s = Settings(
@@ -176,6 +178,8 @@ def stage_settings(workspace: Path) -> Iterator[Settings]:
         persona_file=workspace / "notes" / "CLAUDE.md",
     )
     app.dependency_overrides[get_settings] = lambda: s
+    # the stage's protected routes act as a user without a database
+    app.dependency_overrides[get_current_user] = lambda: User(username="ana", role="user")
     board_services.commands.clear()
     yield s
     app.dependency_overrides.clear()

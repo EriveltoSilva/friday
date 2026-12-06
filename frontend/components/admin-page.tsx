@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 
+import { AdminSkills } from "@/components/admin-skills";
 import { useApp } from "@/components/app-shell";
 import { field, PageFrame } from "@/components/page-frame";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 export function AdminPage() {
   const { session } = useApp();
-  const [tab, setTab] = useState<"users" | "persona">("users");
+  const [tab, setTab] = useState<"users" | "persona" | "skills">("users");
 
   if (session.role !== "admin")
     return (
@@ -32,6 +33,7 @@ export function AdminPage() {
           [
             ["users", "Utilizadores"],
             ["persona", "Persona e regras"],
+            ["skills", "Procedimentos"],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -46,7 +48,7 @@ export function AdminPage() {
           </button>
         ))}
       </div>
-      {tab === "users" ? <Users me={session.userId} /> : <PersonaEditor />}
+      {tab === "users" ? <Users me={session.userId} /> : tab === "persona" ? <PersonaEditor /> : <AdminSkills />}
     </PageFrame>
   );
 }

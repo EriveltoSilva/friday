@@ -8,3 +8,186 @@ body,
   font-family: system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+
+/* the login (components/session/Gate.tsx) */
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  margin: 18vh auto 0;
+}
+.login h1 {
+  margin: 0;
+  font-weight: 300;
+  letter-spacing: 0.3em;
+}
+.login p {
+  margin: 0 0 8px;
+  opacity: 0.7;
+  font-size: 14px;
+}
+.login input,
+.login button {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #ecfffa33;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.login button {
+  background: #ecfffa;
+  color: #000;
+  cursor: pointer;
+}
+.login button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.login .login-error {
+  color: #ff8a8a;
+  opacity: 1;
+}
+.session-chip {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 1000;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #ecfffa1a;
+  color: inherit;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  cursor: pointer;
+}
+.session-chip:hover {
+  opacity: 1;
+}
+
+/* Definições (components/settings/Settings.tsx) */
+.settings {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 2000;
+  width: min(460px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  padding: 18px 22px;
+  border: 1px solid #ecfffa33;
+  border-radius: 14px;
+  background: #050b0aee;
+  backdrop-filter: blur(8px);
+  font-size: 14px;
+}
+.settings header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings h2 {
+  margin: 0;
+  font-weight: 300;
+  letter-spacing: 0.2em;
+}
+.settings h3 {
+  margin: 18px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.settings .choice {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 6px 0;
+  cursor: pointer;
+}
+.settings small,
+.settings .muted {
+  opacity: 0.6;
+}
+.settings .muted {
+  margin: 4px 0 8px;
+}
+.settings .row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.settings input[type="text"],
+.settings .row input {
+  flex: 1;
+}
+.settings input:not([type]),
+.settings button {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #ecfffa33;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.settings button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.settings button.link {
+  padding: 0;
+  border: 0;
+  text-decoration: underline;
+}
+.settings progress {
+  width: 100%;
+}
+.settings-error {
+  color: #ff8a8a;
+}
+.settings-open {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 1000;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: #ecfffa1a;
+  color: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+/* the wake phrase is being listened for: always visible while it is */
+.wake-dot {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 1000;
+  padding: 4px 10px 4px 22px;
+  border-radius: 999px;
+  background: #ecfffa1a;
+  font-size: 12px;
+}
+.wake-dot::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: #ec4848;
+}
+
+/* Definições: Este PC */
+.settings h4 { margin: 12px 0 4px; font-size: 13px; }
+.settings .folders { list-style: none; padding: 0; margin: 4px 0 8px; }
+.settings .folders code { font-size: 12px; }

@@ -55,6 +55,69 @@ export interface Project {
 }
 
 /** A fact the BAIO knows about the user (GET /me/memories). */
+/** The user's own settings (GET/PATCH /me/settings). */
+export interface UserSettings {
+  voice_mode: "live" | "classic" | "auto"; // classic: local speech, without Google
+  wake_word: boolean; // desktop only, off by default
+  wake_name: string;
+  talk_shortcut: string;
+  learn_skills: boolean; // propose procedures learned from answers, for the user to validate
+  intro_done: boolean; // the welcome chat was started or skipped
+  tour_done: boolean; // the first-run steps were seen or skipped
+}
+
+/** A procedure (skill): how to do something, which the agent follows when a request fits. */
+export interface Skill {
+  id: string;
+  scope: "personal" | "org";
+  slug: string;
+  name: string;
+  description: string; // "Quando…": which requests it fits
+  status: "active" | "archived";
+  origin: "learned" | "manual" | "promoted" | "installed";
+  current_version: number;
+  uses: number;
+  last_used_at: string | null;
+  updated_at: string;
+  signed: boolean; // organisation ones: approved and signed (else the agent ignores it)
+  proposed: boolean; // proposed to the organisation, waiting for an administrator
+}
+
+export interface SkillVersion {
+  number: number;
+  name: string;
+  description: string;
+  body: string;
+  required_tools: string[];
+  max_risk: string;
+  source: string | null;
+  created_at: string;
+}
+
+export interface SkillDetail extends Skill {
+  body: string;
+  files: string[];
+  versions: SkillVersion[];
+}
+
+/** Something waiting for a yes: a procedure the agent learned, or one proposed to the organisation. */
+export interface SkillProposal {
+  id: string;
+  kind: "new" | "update" | "org";
+  chat_id: string | null;
+  message_id: string | null;
+  target_skill_id: string | null;
+  name: string;
+  description: string;
+  body: string;
+  tools: { name: string; risk: string }[];
+  current_body: string | null; // an update: the steps as they are now
+  proposed_by: string | null;
+  status: string;
+  created_at: string;
+  expires_at: string;
+}
+
 export interface Memory {
   id: string;
   category: "preferencia" | "funcao" | "projeto" | "pessoa" | "outro";
@@ -116,7 +179,8 @@ export type AnswerEvent =
   | ({ type: "tool" } & ToolUse)
   | { type: "confirm"; call: { id: string; name: string; label: string } }
   | { type: "done"; message: Message; title: string }
-  | { type: "error"; detail: string };
+  | { type: "error"; detail: string; code?: string }
+  | { type: "switch"; model: string; detail: string }; // a model failed: another one goes on
 
 /** sessionStorage key: a question asked on the start page, for the chat page to send. */
 export const PENDING = "pending-question:";
@@ -165,6 +229,11 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await call(path, init);
   return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+/** POST and get bytes back (the classic voice's sentences, as WAV). */
+export async function postForBytes(path: string, body: unknown, signal?: AbortSignal): Promise<ArrayBuffer> {
+  return (await call(path, { method: "POST", body: JSON.stringify(body), signal })).arrayBuffer();
 }
 
 export const post = <T>(path: string, body: unknown) =>

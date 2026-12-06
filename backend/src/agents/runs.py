@@ -6,7 +6,8 @@
     request_cancel(chat)  stop the running one: at once in this process, at the next
                           step from any other (the database flag)
     pause / finish        persist the outcome
-    record_call / update_call   the audit of every tool (tbl_tool_calls)
+    record_call / update_call   the audit of every tool (tbl_tool_calls); what was typed
+                          is kept as its length (core/redact.py)
 
 The database guarantees the "one at a time": a partial unique index on running runs.
 """
@@ -25,6 +26,7 @@ from src.agents.repositories import RunRepository, ToolCallRepository
 from src.core.config import Settings
 from src.core.database import get_sessionmaker, utcnow
 from src.core.exceptions import ConflictException
+from src.core.redact import redact_args
 
 IfBusy = Literal["queue", "cancel", "reject"]
 _cancel: dict[uuid.UUID, asyncio.Event] = {}  # run id -> stop, for the runs of this process
@@ -167,7 +169,7 @@ async def record_call(
             channel=channel,
             tool_name=tool_name,
             risk=risk,
-            arguments=arguments,
+            arguments=redact_args(arguments),  # typed text only as its length
             status=status,
             result=result,
             needs_confirmation=needs_confirmation,

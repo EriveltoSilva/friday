@@ -8,14 +8,16 @@ POST /cmd                    put something on the board; POST/GET /state the sta
 GET  /fs/places|list|stat|text|raw · POST /fs/open   the file explorer
 GET/POST /desktop            the real mouse and keyboard (Windows / WSL)
 
-All of it reads this machine, so the backend listens on 127.0.0.1 only. When the
+All of it reads this machine, so the backend listens on 127.0.0.1 only. The board's
+state, the files and the mouse/keyboard also need a session (the desktop app's login). When the
 PC becomes a paired node (Docs/PRD.md), this moves to the desktop app.
 """
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse, PlainTextResponse
 
 from src.core.config import SettingsDep
+from src.core.security import get_current_user
 from src.stage.schemas import (
     BoardCommand,
     DesktopEventsRequest,
@@ -40,8 +42,10 @@ from src.stage.services import (
 )
 
 router = APIRouter(tags=["stage"])
-files_router = APIRouter(prefix="/fs", tags=["files"])
-desktop_router = APIRouter(prefix="/desktop", tags=["desktop"])
+# what reads or drives this PC needs a session (the desktop app logs in)
+LOGGED_IN = [Depends(get_current_user)]
+files_router = APIRouter(prefix="/fs", tags=["files"], dependencies=LOGGED_IN)
+desktop_router = APIRouter(prefix="/desktop", tags=["desktop"], dependencies=LOGGED_IN)
 
 # ---------------------------------------------------------------- the stage
 
@@ -81,12 +85,12 @@ def post_command(cmd: BoardCommand, settings: SettingsDep) -> None:
     board_services.queue_command(cmd, settings)
 
 
-@router.post("/state")
+@router.post("/state", dependencies=LOGGED_IN)
 async def post_state(request: Request) -> list[dict]:
     return board_services.exchange_scene(await request.body())
 
 
-@router.get("/state")
+@router.get("/state", dependencies=LOGGED_IN)
 def get_state() -> Response:
     return Response(
         board_services.scene(),

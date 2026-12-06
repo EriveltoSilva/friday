@@ -112,3 +112,19 @@ async def test_board_open(stage_settings, client, workspace: Path):
     assert (await client.post("/state", content=b"{}")).json() == [
         {"a": "open", "path": str(workspace / "notes")}
     ]
+
+
+async def test_this_pc_needs_a_session(stage_settings, client):
+    from src.core.security import get_current_user
+    from src.main import app
+
+    del app.dependency_overrides[get_current_user]
+    for method, path in [
+        ("GET", "/state"),
+        ("POST", "/state"),
+        ("GET", "/fs/places"),
+        ("GET", "/desktop"),
+        ("POST", "/voice/token"),
+    ]:
+        assert (await client.request(method, path)).status_code == 401, path
+    assert (await client.get("/presence")).status_code == 200  # the ring stays open

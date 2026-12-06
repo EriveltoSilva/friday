@@ -8,8 +8,9 @@
  *   prod  (no flag)                          the built files in ../dist, served
  *         on app://jarvis/; /api/* is proxied here to the backend
  *
- * The backend API (port 8000 by default; --backend=URL) serves the stage's
- * notes, props, board, presence and voice tokens. This computer's files are
+ * The backend API (port 8000 by default; --backend=URL or BAIO_BACKEND_URL) serves the stage's
+ * notes, props, board, presence and voice tokens, for the logged-in user
+ * (session.mjs adds the token to every /api call). This computer's files are
  * served here instead, by files.mjs: a backend on a server can't see them.
  *
  * What a normal browser tab can't promise and this window does:
@@ -18,18 +19,27 @@
  *     reason a browser tab would need special flags);
  *   - camera and microphone are granted without a prompt;
  *   - audio (the "thinking" sound, the voice) plays without a click first.
+ *
+ * --smoke=<file> (CI, after installing): open the window, build and self-test the hands
+ * helper (Windows), write {"window":true,"hands":...} to the file and quit.
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, net, protocol, session, shell } from "electron";
+import { setupDevice } from "./device/connect.mjs";
+import { selfTest } from "./device/helper.mjs";
 import { registerFileScheme, serveFiles } from "./files.mjs";
+import { authorize, setupSession } from "./session.mjs";
+import { setupTalk } from "./talk.mjs";
+import { setupLocalVoice } from "./voice/ipc.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
 const DEV_URL = arg("dev-url");
-const BACKEND = (arg("backend") ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+const BACKEND = (arg("backend") ?? process.env.BAIO_BACKEND_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+const SMOKE = arg("smoke");
 const DIST = path.join(here, "..", "dist");
 
 // keep the stage alive in the background, and let it make sound on its own
@@ -67,7 +77,7 @@ function serveApp() {
     if (url.pathname.startsWith("/api/")) {
       const target = BACKEND + "/api/v1" + url.pathname.slice(4) + url.search;
       const body = ["GET", "HEAD"].includes(req.method) ? undefined : await req.arrayBuffer();
-      return net.fetch(target, { method: req.method, headers: req.headers, body });
+      return net.fetch(target, { method: req.method, headers: authorize(req.headers), body });
     }
     const file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
     if (!file.startsWith(DIST)) return new Response("forbidden", { status: 403 });
@@ -113,15 +123,31 @@ function createWindow() {
   });
 
   void win.loadURL(DEV_URL ?? "app://jarvis/index.html");
+  if (SMOKE) smoke(win);
 }
 
-app.whenReady().then(() => {
+/** The installed app starts: its page loads and the hands helper builds (CI). */
+function smoke(win) {
+  const fail = setTimeout(() => app.exit(1), 120_000);
+  win.webContents.once("did-finish-load", async () => {
+    const hands = process.platform === "win32" ? await selfTest(path.join(app.getPath("userData"), "hands")) : "skipped";
+    await writeFile(SMOKE, JSON.stringify({ window: true, hands }));
+    clearTimeout(fail);
+    app.exit(hands === "skipped" || hands === "ok" ? 0 : 1);
+  });
+}
+
+app.whenReady().then(async () => {
   // the stage needs the camera (hands) and the microphone (voice): no prompt
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done) =>
     done(["media", "speaker-selection"].includes(permission)),
   );
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "media");
   serveFiles(trusted);
+  await setupSession(BACKEND, trusted, DEV_URL?.replace(/\/$/, ""));
+  setupLocalVoice(trusted);
+  setupTalk(trusted);
+  setupDevice(BACKEND, authorize, trusted);
   if (!DEV_URL) serveApp();
   createWindow();
 });

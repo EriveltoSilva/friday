@@ -1,14 +1,16 @@
 """Conversations: list, create, change, delete, their messages and models, voice turns,
 and stopping the agent."""
 
+import hashlib
 import logging
 import uuid
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents import runs, runtime
+from src.agents import intro, runs, runtime
 from src.agents.enums import RunStatus
+from src.agents.memory import learn_from_turns
 from src.agents.providers import MODELS, has_key, model_name, provider_of
 from src.agents.repositories import RunRepository
 from src.agents.runtime import DEFAULT_TITLE
@@ -30,6 +32,7 @@ from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession, get_sessionmaker, utcnow
 from src.core.exceptions import BadRequestException, ConflictException, NotFoundException
 from src.identity.models import User
+from src.identity.repositories import SettingsRepository
 from src.projects.repositories import ProjectRepository
 
 log = logging.getLogger(__name__)
@@ -143,6 +146,26 @@ class ChatService:
 
     # ---------------------------------------------------------------- voice turns
 
+    async def start_intro(self, user: User) -> ChatResponse:
+        """The welcome chat: its opener is already there; the user answers it."""
+        chat = Chat(user_id=user.id, title=intro.TITLE, kind="intro")
+        self.db.add(chat)
+        await self.db.flush()
+        first = user.full_name.split()[0] if user.full_name else user.username
+        self.db.add(
+            Message(chat_id=chat.id, seq=0, role=MessageRole.ASSISTANT, content=intro.opener(first))
+        )
+        repo = SettingsRepository(self.db)
+        await repo.save(user.id, {**await repo.data(user.id), "intro_done": True})
+        await self.db.commit()
+        return ChatResponse.model_validate(chat)
+
+    async def end_voice_call(self, user: User, chat_id: uuid.UUID) -> uuid.UUID:
+        """Checks the chat is theirs; the memory pass (learn_from_call) runs after the
+        response, for the user returned."""
+        chat = await self.own(user, chat_id)
+        return chat.user_id
+
     async def save_voice_turn(
         self, user: User, chat_id: uuid.UUID, body: SaveVoiceTurnRequest
     ) -> VoiceTurnResponse:
@@ -178,6 +201,31 @@ class ChatService:
         )
 
 
+async def learn_from_call(
+    settings: Settings, user_id: uuid.UUID, chat_id: uuid.UUID, started_at
+) -> None:
+    """A voice call ended: one memory pass over its turns (agents/memory.py)."""
+    async with get_sessionmaker()() as db:
+        messages = await ChatRepository(db).messages(chat_id)
+    turns = [m for m in messages if m.voice and (not started_at or m.created_at >= started_at)]
+    if not started_at:  # no start given: the voice turns at the end of the chat
+        turns = []
+        for m in reversed(messages):
+            if not m.voice:
+                break
+            turns.insert(0, m)
+    await learn_from_turns(settings, user_id, chat_id, turns)
+
+
+def fingerprint(summary: str, messages: list[Message]) -> str:
+    """What a fold was made from: if any of it changed meanwhile (a retry, a deleted
+    answer, another fold), the new summary is dropped instead of saved."""
+    h = hashlib.sha256(summary.encode())
+    for m in messages:
+        h.update(f"\x00{m.id}\x00{m.content}".encode())
+    return h.hexdigest()
+
+
 async def fold_old_messages(chat_id: uuid.UUID, settings: Settings) -> None:
     """Long conversation: fold its oldest unsummarised messages into the summary."""
     try:
@@ -189,12 +237,24 @@ async def fold_old_messages(chat_id: uuid.UUID, settings: Settings) -> None:
             messages = await chats.messages(chat_id)
             if len(messages) - chat.summarized <= settings.chat_fold_after:
                 return
-            fold = messages[chat.summarized : len(messages) - settings.chat_keep_recent]
+            start, end = chat.summarized, len(messages) - settings.chat_keep_recent
+            fold = messages[start:end]
+            before = fingerprint(chat.summary, fold)
             summary = await runtime.summarize(settings, chat.summary, fold)
-            if summary:
-                chat.summary = summary
-                chat.summarized += len(fold)
-                await db.commit()
+            if not summary:
+                return
+        async with get_sessionmaker()() as db:  # fresh: what is there now, locked
+            chats = ChatRepository(db)
+            chat = await chats.get(chat_id, for_update=True)
+            if not chat or chat.summarized != start:
+                return
+            now = (await chats.messages(chat_id))[start:end]
+            if fingerprint(chat.summary, now) != before:
+                log.info("resumo da conversa %s descartado: mudou entretanto", chat_id)
+                return
+            chat.summary = summary
+            chat.summarized = end
+            await db.commit()
     except Exception:
         log.exception("resumo da conversa %s", chat_id)
 

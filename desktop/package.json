@@ -1,33 +1,86 @@
 {
   "name": "jarvis-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Jarvis desktop: the hand-tracked stage as a Windows app (Electron).",
+  "description": "BAIO desktop: the stage, the voice and the PC's hands, as a Windows app (Electron).",
   "main": "electron/main.mjs",
   "scripts": {
     "postinstall": "bash scripts/vendor-mediapipe.sh",
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "start": "npm run build && bash scripts/win.sh prod",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint",
+    "smoke:hands": "node electron/device/smoke.mjs",
+    "test": "node --experimental-strip-types --test electron/*.test.mjs electron/voice/*.test.mjs electron/device/*.test.mjs ../shared/*.test.ts ../shared/voice/*.test.ts",
+    "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
-    "@google/genai": "3.7.0",
-    "@mediapipe/tasks-vision": "0.10.14",
-    "pdfjs-dist": "6.5.438",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "three": "0.185.0"
+    "sherpa-onnx-node": "^1.13.8",
+    "uiohook-napi": "^1.5.5"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@google/genai": "3.7.0",
+    "@mediapipe/tasks-vision": "0.10.14",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "0.185.0",
     "@vitejs/plugin-react": "6.3.1",
     "electron": "45.6.1",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.185.0",
     "typescript": "^5",
+    "typescript-eslint": "^8.74.0",
     "vite": "8.4.1"
+  },
+  "build": {
+    "appId": "baio.desktop",
+    "productName": "BAIO",
+    "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "!electron/**/*.test.mjs",
+      "!electron/device/smoke*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "electron/device/**",
+      "electron/assets/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "BAIO-${version}-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "artifactName": "BAIO-${version}.${ext}"
+    }
   }
 }

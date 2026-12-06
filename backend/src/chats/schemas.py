@@ -22,6 +22,7 @@ class ChatResponse(BaseModel):
     pinned: bool
     project_id: uuid.UUID | None
     model: str | None  # None: the default model
+    kind: str = "chat"  # "intro": the welcome chat (agents/intro.py)
     created_at: dt.datetime
     updated_at: dt.datetime
     pending: PendingConfirmation | None = None  # only in GET /chats/{id}
@@ -79,6 +80,10 @@ class ConfirmToolCallRequest(BaseModel):
 class SaveVoiceTurnRequest(BaseModel):
     user: str = Field("", max_length=50_000)  # empty when the assistant spoke unasked
     assistant: str = Field(min_length=1, max_length=100_000)
+
+
+class EndVoiceCallRequest(BaseModel):
+    started_at: dt.datetime | None = None  # the call's turns are the voice ones since then
 
 
 class VoiceTurnResponse(BaseModel):

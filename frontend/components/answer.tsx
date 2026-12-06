@@ -74,6 +74,39 @@ export function ToolChips({ tools }: { tools: ToolUse[] }) {
   );
 }
 
+/**
+ * A request with several steps, while it runs: each step in plain words, done or not,
+ * and that it's still working. One step stays a chip (ToolChips).
+ */
+export function ProgressCard({ tools, working }: { tools: ToolUse[]; working: boolean }) {
+  if (tools.length < 2) return <ToolChips tools={tools} />;
+  return (
+    <div className="mb-3 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm" role="status" aria-live="polite">
+      <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+        {working ? `A tratar do pedido: passo ${tools.length + 1}` : `Pedido com ${tools.length} passos`}
+      </p>
+      <ol className="space-y-1">
+        {tools.map((t, i) => (
+          <li key={i} className={cn("flex items-start gap-2", t.status !== "done" && "text-destructive/90")}>
+            {t.status === "done" ? (
+              <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
+            ) : (
+              <X className="mt-0.5 size-3.5 shrink-0" />
+            )}
+            <span>{t.label}</span>
+          </li>
+        ))}
+        {working && (
+          <li className="flex items-center gap-2 text-muted-foreground">
+            <span className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
+            <span>a continuar…</span>
+          </li>
+        )}
+      </ol>
+    </div>
+  );
+}
+
 function Sources({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
   return (

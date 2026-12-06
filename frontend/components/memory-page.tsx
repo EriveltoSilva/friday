@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { field, PageFrame } from "@/components/page-frame";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ui/confirm";
 import { api, type Memory, patch, post, remove } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -57,18 +58,16 @@ export function MemoryPage() {
       title="O que o BAIO sabe sobre mim"
       actions={
         !!memories?.length && (
-          <Button
+          <ConfirmButton
             variant="ghost"
             size="sm"
             className="text-muted-foreground"
-            onClick={() =>
-              window.confirm("Esquecer tudo o que o BAIO sabe sobre ti? Não dá para desfazer.") &&
-              void attempt(() => remove("/me/memories"))
-            }
+            confirmLabel="Esquecer tudo? Confirmar"
+            onConfirm={() => void attempt(() => remove("/me/memories"))}
           >
             <Trash2 className="size-4" />
             Esquecer tudo
-          </Button>
+          </ConfirmButton>
         )
       }
     >

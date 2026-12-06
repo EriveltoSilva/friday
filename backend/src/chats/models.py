@@ -25,6 +25,7 @@ class Chat(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     pinned: Mapped[bool] = mapped_column(default=False, server_default=false())
     # the model chosen for this conversation (None: the default, agents.providers.model_name)
     model: Mapped[str | None] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16), default="chat", server_default="chat")  # | intro
     # Moves only when messages arrive (the list is "most recent first"), not on a
     # rename or a pin; so, unlike the mixin's, it has no onupdate.
     updated_at: Mapped[dt.datetime] = mapped_column(

@@ -109,9 +109,26 @@ interface DesktopFs {
   text(path: string): Promise<Loaded<{ text: string; truncated: boolean }>>;
   open(path: string): Promise<Loaded<null>>;
 }
+/** The offline voice on this PC (electron/voice/ipc.mjs). */
+export interface LocalVoice {
+  status(): Promise<{ ready: boolean; bytes: number; have: number; downloading: boolean }>;
+  download(): Promise<{ ok?: true; error?: string; code?: string }>;
+  cancel(): Promise<void>;
+  onProgress(fn: (p: { done: number; total: number }) => void): () => void;
+  transcribe(wav: ArrayBuffer): Promise<{ text?: string; error?: string; code?: string }>;
+  speak(text: string): Promise<{ wav?: Uint8Array; error?: string; code?: string }>;
+}
+/** This PC as one of the user's devices: the agent's hands (electron/device). */
+export interface DesktopDevice {
+  status(): Promise<{ paired: boolean; status: "off" | "connecting" | "on" | "unpaired"; name: string; windows: boolean }>;
+  pair(): Promise<{ ok?: true; error?: string }>;
+  unpair(): Promise<{ ok: true }>;
+  stop(): Promise<void>;
+  chooseFolder(): Promise<string | null>;
+}
 declare global {
   interface Window {
-    jarvis?: { fs: DesktopFs };
+    jarvis?: { fs: DesktopFs; voice?: LocalVoice; device?: DesktopDevice };
   }
 }
 const desktopFs = typeof window === "undefined" ? undefined : window.jarvis?.fs;

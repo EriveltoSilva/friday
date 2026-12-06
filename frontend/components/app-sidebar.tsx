@@ -13,6 +13,7 @@ import {
   Folder,
   FolderInput,
   FolderOpen,
+  GraduationCap,
   LogOut,
   MoreHorizontal,
   Pencil,
@@ -20,6 +21,7 @@ import {
   PinOff,
   Plus,
   Search,
+  Settings,
   Shield,
   Trash2,
 } from "lucide-react";
@@ -29,6 +31,7 @@ import { useState } from "react";
 
 import { useApp } from "@/components/app-shell";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { useArmed } from "@/components/ui/confirm";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -184,8 +187,9 @@ function ChatGroup({
     }
   }
 
+  const { armed, press } = useArmed();
+
   async function remove(chat: Chat) {
-    if (!window.confirm(`Apagar "${chat.title}"? Não dá para desfazer.`)) return;
     await api(`/chats/${chat.id}`, { method: "DELETE" });
     if (pathname === `/chat/${chat.id}`) router.replace("/");
     await reloadChats();
@@ -263,9 +267,9 @@ function ChatGroup({
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={() => remove(chat)}>
+                <DropdownMenuItem variant="destructive" onSelect={(e) => press(chat.id, e) && void remove(chat)}>
                   <Trash2 />
-                  Apagar
+                  {armed(chat.id) ? "Confirmar?" : "Apagar"}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -318,6 +322,18 @@ function NavUser() {
             <DropdownMenuItem asChild>
               <Link href="/memoria">
                 <Brain />O que o BAIO sabe sobre mim
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href="/procedimentos">
+                <GraduationCap />
+                Os meus procedimentos
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href="/definicoes">
+                <Settings />
+                Definições
               </Link>
             </DropdownMenuItem>
             {session.role === "admin" && (

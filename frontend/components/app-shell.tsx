@@ -15,6 +15,7 @@ import { browser } from "react-dom";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { FirstRun } from "@/components/first-run";
 import { api, type Chat, type Model, type Project } from "@/lib/api";
 import { deleteSession, getSession, type Session } from "@/lib/auth";
 
@@ -109,6 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AppSidebar />
         <SidebarInset className="h-svh overflow-hidden">{children}</SidebarInset>
       </SidebarProvider>
+      <FirstRun />
     </AppContext>
   );
 }

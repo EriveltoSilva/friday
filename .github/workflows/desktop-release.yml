@@ -1,0 +1,80 @@
+# The desktop installer: build it, install it the way users do (silently, per user),
+# check it starts, and on a tag attach it to a draft release to review and publish.
+#
+#   git tag desktop-v0.2.0 && git push origin desktop-v0.2.0
+#
+# The tag must match desktop/package.json's version and the newest entry of
+# shared/whatsnew.json (what the app shows as "Novidades"). Also runs on pushes to main
+# that touch the desktop (no release then) and by hand.
+name: desktop-release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+    branches: [main]
+    paths: ["desktop/**", "shared/**", ".github/workflows/desktop-release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # the draft release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: The tag, the app's version and the Novidades agree
+        shell: bash
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          NEWS=$(node -p "require('../shared/whatsnew.json')[0].version")
+          [ "$VER" = "$NEWS" ] || { echo "::error::package.json ($VER) and whatsnew.json ($NEWS) differ"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            [ "$GITHUB_REF_NAME" = "desktop-v$VER" ] || { echo "::error::tag $GITHUB_REF_NAME is not desktop-v$VER"; exit 1; }
+          fi
+
+      - run: npm ci
+      - run: npm run dist
+
+      - name: Install it silently and start it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release\BAIO-*-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "no installer was built" }
+          $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode) { throw "the installer failed ($($p.ExitCode))" }
+          $app = Join-Path $env:LOCALAPPDATA "Programs\BAIO\BAIO.exe"
+          if (-not (Test-Path $app)) { throw "BAIO.exe is not where the installer puts it" }
+          $unpacked = Join-Path $env:LOCALAPPDATA "Programs\BAIO\resources\app.asar.unpacked\electron\device"
+          $missing = @("helper.cs", "helper-win32.cs", "helper-act.cs", "ocr.ps1") | Where-Object { -not (Test-Path (Join-Path $unpacked $_)) }
+          if ($missing) { throw "the installed app is missing: $($missing -join ', ')" }
+          $out = Join-Path $env:RUNNER_TEMP "smoke.json"
+          $run = Start-Process $app -ArgumentList "--smoke=$out" -Wait -PassThru
+          if ($run.ExitCode -or -not (Test-Path $out)) { throw "the installed BAIO didn't start ($($run.ExitCode))" }
+          $r = Get-Content $out | ConvertFrom-Json
+          if (-not $r.window -or $r.hands -ne "ok") { throw "smoke: $(Get-Content $out)" }
+          "the installed BAIO started, and its hands helper passed its checks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baio-windows
+          path: desktop/release/BAIO-*-setup.exe
+
+      - name: Attach to a draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --title "BAIO desktop $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" release/BAIO-*-setup.exe --clobber

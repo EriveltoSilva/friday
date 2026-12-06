@@ -1,7 +1,8 @@
 import datetime as dt
 import uuid
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.identity.enums import UserRole
 
@@ -26,3 +27,53 @@ class UserSummary(UserResponse):
 class PatchUserRequest(BaseModel):
     role: UserRole | None = None
     is_active: bool | None = None
+
+
+VoiceMode = Literal["live", "classic", "auto"]
+
+
+class SettingsResponse(BaseModel):
+    """A user's preferences, defaults included (GET /me/settings)."""
+
+    # live: Gemini Live; classic: local speech recognition + the text agent + local voice
+    # (no Google); auto: Live, and when it fails, offer classic
+    voice_mode: VoiceMode = "auto"
+    wake_word: bool = False  # desktop only: listen for "olá BAIO" (off unless the user turns it on)
+    wake_name: str = "BAIO"
+    talk_shortcut: str = "ctrl+alt"  # desktop: hold to talk, tap for hands-free
+    learn_skills: bool = True  # after a task that worked, propose a procedure to validate
+    intro_done: bool = False  # the welcome chat was started (or skipped)
+    tour_done: bool = False  # the first-run steps were seen (or skipped)
+    # folders on the user's PC where the BAIO may write, move or delete files (after a yes)
+    pc_folders: list[str] = Field(default_factory=list, max_length=10)
+
+
+# words heard all the time, and other assistants' names: as a wake name they'd wake it by
+# mistake (the desktop checks the same, shared/voice/wake.ts)
+COMMON_WORDS = {
+    "obrigado", "obrigada", "então", "pronto", "certo", "agora", "depois", "sempre", "nunca",
+    "isto", "isso", "aquilo", "pessoal", "malta", "senhor", "senhora", "doutor", "doutora",
+    "chefe", "amigo", "amiga", "hello", "there", "okay", "yeah", "thanks", "sorry", "right",
+    "listen", "everyone", "siri", "alexa", "google", "cortana", "copilot", "gemini", "chatgpt",
+    "claude", "jarvis",
+}  # fmt: skip
+
+
+class PatchSettingsRequest(BaseModel):
+    voice_mode: VoiceMode | None = None
+    wake_word: bool | None = None
+    wake_name: str | None = Field(None, pattern=r"^[A-Za-zÀ-ÿ]{4,20}$")
+    talk_shortcut: str | None = Field(None, pattern=r"^[a-z]+(\+[a-z0-9]+){0,3}$")
+    learn_skills: bool | None = None
+    intro_done: bool | None = None
+    tour_done: bool | None = None
+    pc_folders: list[Annotated[str, Field(min_length=3, max_length=260)]] | None = Field(
+        None, max_length=10
+    )
+
+    @field_validator("wake_name")
+    @classmethod
+    def not_a_common_word(cls, name: str | None) -> str | None:
+        if name and name.lower() in COMMON_WORDS:
+            raise ValueError("essa palavra ouve-se muito (ou acorda outro assistente)")
+        return name

@@ -12,6 +12,7 @@ Tool modules import domain *services* lazily, inside the handler (backend/CLAUDE
 rule 3); models and repositories are fine at the top.
 """
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -26,6 +27,9 @@ class ToolContext:
     user_id: uuid.UUID
     chat_id: uuid.UUID | None
     channel: Channel = Channel.TEXT
+    run_id: uuid.UUID | None = None
+    no_tools: bool = False  # a chat without tools (the welcome chat)
+    confirmed: bool = False  # the user just said yes to this call (the PC checks it again)
 
 
 @dataclass(frozen=True)
@@ -39,16 +43,39 @@ class Tool:
     # irreversible tools: resolve the arguments and say what will happen, before asking
     prepare: Callable[[ToolContext, dict], Awaitable[tuple[dict, str]]] | None = None
     voice: bool = True  # offered in voice conversations (never the irreversible ones)
+    # its own rule, before the general ones (agents/policy.py): a Verdict, or None to go on
+    policy: Callable[[dict], object] | None = None
+    slow: bool = False  # takes seconds: the voice keeps talking while it runs (NON_BLOCKING)
     extra: dict = field(default_factory=dict)
+
+    def say(self, args: dict) -> str:
+        """The label in plain words, as the user sees it (`plain`)."""
+        return plain(self.label(args))
 
     def spec(self) -> dict:
         return {"name": self.name, "description": self.description, "parameters": self.parameters}
 
 
-def _registry() -> dict[str, Tool]:
-    from src.agents.tools import history, memory
+QUOTED = re.compile(r"«([^»]*)»")
+PATH = re.compile(r"(?:[A-Za-z]:\\|~?/)?(?:[\w.-]+[/\\])+([\w.-]+)")
+SHOWN = 40  # characters of what was written that a label shows
 
-    return {t.name: t for t in [*history.TOOLS, *memory.TOOLS]}
+
+def plain(label: str) -> str:
+    """A tool's label without paths (just the file's name) and with what was written cut
+    short: the user sees what the BAIO did, not a dump of it."""
+
+    def short(m: re.Match) -> str:
+        text = " ".join(m.group(1).split())
+        return f"«{text[:SHOWN].rstrip()}…»" if len(text) > SHOWN else f"«{text}»"
+
+    return QUOTED.sub(short, PATH.sub(r"\1", label)).strip()
+
+
+def _registry() -> dict[str, Tool]:
+    from src.agents.tools import history, memory, pc, skills
+
+    return {t.name: t for t in [*history.TOOLS, *memory.TOOLS, *skills.TOOLS, *pc.TOOLS]}
 
 
 TOOLS: dict[str, Tool] = _registry()
@@ -75,7 +102,18 @@ def gemini_live_declarations() -> list[dict]:
             out["items"] = upper(schema["items"])
         return out
 
+    # a slow tool runs while the conversation goes on; the others hold it until they answer
     return [
-        {"name": s["name"], "description": s["description"], "parameters": upper(s["parameters"])}
+        {
+            "name": s["name"],
+            "description": s["description"],
+            "parameters": upper(s["parameters"]),
+            "behavior": "NON_BLOCKING" if TOOLS[s["name"]].slow else "BLOCKING",
+        }
         for s in specs(Channel.VOICE)
     ]
+
+
+def slow_tools() -> list[str]:
+    """The voice tools that take seconds (the client answers them as a separate group)."""
+    return [s["name"] for s in specs(Channel.VOICE) if TOOLS[s["name"]].slow]

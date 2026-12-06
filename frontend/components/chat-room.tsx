@@ -18,13 +18,17 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Answer, ConfirmCard, ToolChips, VoiceMark } from "@/components/answer";
+import { Answer, ConfirmCard, ProgressCard, VoiceMark } from "@/components/answer";
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
 import { Markdown } from "@/components/markdown";
 import { Ring } from "@/components/ring";
+import { SkillProposalCard } from "@/components/skill-proposal";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
+import { VoiceFailureCard } from "@/components/voice-failure";
+import { rememberError } from "@shared/errors.ts";
+import type { ClassicEvent } from "@shared/voice/classic.ts";
 import { useVoice } from "@/hooks/use-voice";
 import {
   type AnswerEvent,
@@ -36,6 +40,7 @@ import {
   type Pending,
   patch,
   post,
+  type SkillProposal,
   streamAnswer,
   type ToolUse,
   type VoiceSaved,
@@ -46,6 +51,7 @@ interface Draft {
   pulse: number; // pieces received so far
   tools: ToolUse[];
   error?: string;
+  notice?: string; // the model changed mid-answer (quota, credit, down...)
 }
 
 const EMPTY: Draft = { content: "", pulse: 0, tools: [] };
@@ -62,6 +68,21 @@ export function ChatRoom() {
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // follow the answer unless the user scrolled up
+  const [proposals, setProposals] = useState<SkillProposal[]>([]);
+
+  // procedures the agent learned here, waiting for the user's yes (learned in the
+  // background after the next message, or after a few quiet minutes)
+  const loadProposals = useCallback(
+    () => api<SkillProposal[]>(`/skills/proposals?chat_id=${id}`).then(setProposals, () => {}),
+    [id],
+  );
+  useEffect(() => {
+    void loadProposals();
+    const timer = window.setInterval(() => void loadProposals(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [loadProposals]);
+
+  const askRef = useRef<(text: string, onEvent: (e: ClassicEvent) => void) => Promise<void>>(async () => {});
 
   const saveTurn = useCallback(
     async (user: string, assistant: string) => {
@@ -73,7 +94,27 @@ export function ChatRoom() {
     },
     [id, touchChat],
   );
-  const voice = useVoice({ chatId: id, onTurn: saveTurn });
+  // the call ended: the BAIO learns from it what is worth remembering (in the backend)
+  const endCall = useCallback(
+    (started_at: string) => void post(`/chats/${id}/voice/end`, { started_at }).catch(() => {}),
+    [id],
+  );
+  const voice = useVoice({ chatId: id, onTurn: saveTurn, onEnd: endCall, ask: (text, onEvent) => askRef.current(text, onEvent) });
+
+  // a procedure learned during a call: the voice mentions it at a calm moment
+  const told = useRef(new Set<string>());
+  const { note, status: voiceStatus } = voice;
+  useEffect(() => {
+    for (const p of proposals) {
+      if (told.current.has(p.id)) continue;
+      told.current.add(p.id); // those from before the call are only marked as known
+      if (voiceStatus === "on")
+        note(`Aprendeste um procedimento, «${p.name}», que está no ecrã à espera da validação do utilizador: diz-lho numa frase.`);
+    }
+  }, [proposals, note, voiceStatus]);
+
+  // the classic voice hears the answer too, to say it as it arrives
+  const listen = useRef<((e: AnswerEvent) => void) | null>(null);
 
   /** Stream an answer endpoint into the draft; the saved message replaces it at the end. */
   const run = useCallback(
@@ -86,19 +127,22 @@ export function ChatRoom() {
       let failed = "";
       let done = false;
       const onEvent = (e: AnswerEvent) => {
+        listen.current?.(e);
         if (e.type === "delta")
           setDraft((d) => d && { ...d, content: d.content + e.text, pulse: d.pulse + 1 });
         else if (e.type === "tool")
           setDraft((d) => d && { ...d, tools: [...d.tools, { name: e.name, status: e.status, label: e.label }] });
         else if (e.type === "confirm")
           setPending({ tool_call_id: e.call.id, name: e.call.name, label: e.call.label });
-        else if (e.type === "error") failed = e.detail;
+        else if (e.type === "switch") setDraft((d) => d && { ...d, notice: e.detail });
+        else if (e.type === "error") failed = e.code ? `${e.detail} (${e.code})` : e.detail;
         else {
           done = true;
           setDraft(null);
           setMessages((m) => [...(m ?? []), e.message]);
           setChat((c) => c && { ...c, title: e.title });
           touchChat({ id, title: e.title });
+          for (const ms of [4000, 12000]) window.setTimeout(() => void loadProposals(), ms);
         }
       };
       try {
@@ -109,11 +153,12 @@ export function ChatRoom() {
       }
       abort.current = null;
       setStreaming(false);
+      if (failed) rememberError(failed, "conversa");
       // failed or stopped before anything was saved: what arrived stays, with the reason
       if (failed && !done) setDraft((d) => ({ ...(d ?? EMPTY), pulse: 0, error: failed }));
       else if (failed) setDraft({ ...EMPTY, error: failed });
     },
-    [id, touchChat],
+    [id, touchChat, loadProposals],
   );
 
   const waiting = useRef(false); // a tool waits for a yes (mirrors `pending`, for send)
@@ -131,6 +176,22 @@ export function ChatRoom() {
     },
     [id, run],
   );
+
+  // the classic voice asks like the composer does; what the answer says comes back to it
+  useEffect(() => {
+    askRef.current = async (text, onEvent) => {
+      listen.current = (e) => {
+        if (e.type === "delta") onEvent({ type: "delta", text: e.text });
+        else if (e.type === "confirm") onEvent({ type: "confirm", label: e.call.label });
+        else if (e.type === "error") onEvent({ type: "error", detail: e.detail });
+      };
+      try {
+        await send(text);
+      } finally {
+        listen.current = null;
+      }
+    };
+  }, [send]);
 
   const retry = useCallback(() => {
     // the last answer goes away; the new one takes its place
@@ -233,16 +294,36 @@ export function ChatRoom() {
             m.role === "user" ? (
               <UserMessage key={m.id} content={m.content} voice={m.voice} />
             ) : (
-              <Answer
-                key={m.id}
-                content={m.content}
-                sources={m.sources}
-                tools={m.tool_calls}
-                voice={m.voice}
-                onRetry={canRetry && !draft && m === lastAnswer && m === messages.at(-1) && !m.voice ? retry : undefined}
-              />
+              <div key={m.id}>
+                <Answer
+                  content={m.content}
+                  sources={m.sources}
+                  tools={m.tool_calls}
+                  voice={m.voice}
+                  onRetry={canRetry && !draft && m === lastAnswer && m === messages.at(-1) && !m.voice ? retry : undefined}
+                />
+                {proposals
+                  .filter((p) => p.message_id === m.id)
+                  .map((p) => (
+                    <div key={p.id} className="pl-11">
+                      <SkillProposalCard
+                        proposal={p}
+                        onDone={() => setProposals((all) => all.filter((x) => x.id !== p.id))}
+                      />
+                    </div>
+                  ))}
+              </div>
             ),
           )}
+          {proposals
+            .filter((p) => !messages?.some((m) => m.id === p.message_id))
+            .map((p) => (
+              <SkillProposalCard
+                key={p.id}
+                proposal={p}
+                onDone={() => setProposals((all) => all.filter((x) => x.id !== p.id))}
+              />
+            ))}
           {draft && (
             <div className="flex gap-3">
               <Ring
@@ -252,7 +333,8 @@ export function ChatRoom() {
                 className="-mt-1.5 -ml-2 shrink-0"
               />
               <div className="min-w-0 flex-1">
-                <ToolChips tools={draft.tools} />
+                {draft.notice && <p className="mb-1 text-xs text-muted-foreground">{draft.notice}</p>}
+                <ProgressCard tools={draft.tools} working={streaming && !pending && !draft.error} />
                 {draft.content ? (
                   <Markdown content={draft.content} />
                 ) : (
@@ -286,7 +368,7 @@ export function ChatRoom() {
               </div>
             </div>
           )}
-          {voice.error && <p className="mb-2 text-center text-sm text-destructive">{voice.error}</p>}
+          <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
           <Composer
             voice={voice}
             onSend={(q) => void send(q)}

@@ -4,15 +4,18 @@ O que está feito e o que falta, segundo o [PRD](PRD.md). Marca `[x]` quando uma
 implementada e testada (regra do `backend/CLAUDE.md`). Datas e ordem dentro de cada fase a
 validar com a equipa.
 
+O que vamos trazer do Jarvis (voz local, palavra de ativação, skills aprendidas, política das ferramentas,
+controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
+
 ## Fundações
 
 - [x] Repositório: `backend/` (FastAPI), `frontend/` (Next), `desktop/` (Electron), `Docs/`
-- [x] Backend por módulos (`core`, `auth`, `identity`, `chats`, `projects`, `agents`, `memories`, `voice`, `stage`) com rotas → serviços → repositórios
+- [x] Backend por módulos (`core`, `auth`, `identity`, `chats`, `projects`, `agents`, `memories`, `skills`, `devices`, `voice`, `stage`) com rotas → serviços → repositórios
 - [x] API em `/api/v1`, documentação em `/api/v1/docs`, erros sempre `{"detail"}`
 - [x] SQLAlchemy async, um único PostgreSQL, migrações Alembic aplicadas no arranque, tabelas `tbl_*`
 - [x] Testes contra PostgreSQL real, modelo falso, cobertura ≥ 95%, verificação de ciclos de imports
 - [x] CI do backend (GitHub Actions: formato, lint, testes)
-- [ ] CI do frontend e do desktop (lint, tsc, build)
+- [x] CI do frontend e do desktop (lint, tsc, build)
 - [ ] Observabilidade: traces por execução do agente (OpenTelemetry), custo por utilizador e por direção
 - [ ] Worker com a tabela `jobs` (`FOR UPDATE SKIP LOCKED`) em vez das tarefas em segundo plano do FastAPI
 
@@ -75,13 +78,16 @@ validar com a equipa.
 ## Fase 2 · App desktop e integrações
 
 - [x] App desktop (Electron) com o palco, anel de presença e ficheiros servidos pela própria app
+- [x] Login no desktop com a conta do BAIO; as rotas que mexem no PC pedem sessão
+- [x] Definições por utilizador (`/me/settings`, página `/definicoes`)
 - [x] Explorador de ficheiros e controlo do rato/teclado do Windows (modo local, via backend)
-- [ ] Emparelhamento do PC (`devices`, `device_pairings`) e capacidades declaradas
-- [ ] `WS /devices/connect`: o servidor pede ferramentas ao PC (substitui o modo local)
-- [ ] Pastas autorizadas; ferramentas locais com confirmação para escrever/mover/apagar
+- [x] Emparelhamento do PC (`tbl_devices`, `tbl_device_pairings`), com a plataforma declarada (J7)
+- [x] `WS /devices/connect`: o servidor pede ferramentas ao PC (`pc_*`); o modo local fica só para o palco no PC do servidor
+- [x] Pastas autorizadas; ferramentas locais com confirmação para escrever/mover/apagar
 - [ ] Regra de ficheiros classificados (Purview)
-- [ ] Skills: `SKILL.md` versionadas e assinadas, catálogo aprovado pelo administrador
-- [ ] Documentos .docx/.xlsx/.pptx gerados na nuvem
+- [x] Instalador do desktop, testado no CI (instala e arranca) e lançamento por tag em rascunho; `SECURITY.md` interno
+- [x] Skills: procedimentos versionados, aprendidos (validados pelo utilizador) ou escritos; os da organização aprovados e assinados pelo administrador; instalar de GitHub/skills.sh
+- [ ] Documentos .docx/.xlsx/.pptx gerados na nuvem (detalhe na fase 4)
 - [ ] Email e calendário via Microsoft Graph
 - [ ] Rotinas estilo heartbeat (`routines`) e notificações
 - [ ] Gate B: metas do piloto
@@ -89,7 +95,38 @@ validar com a equipa.
 ## Fase 3 · Controlo do computador e gestos
 
 - [x] Gestos com MediaPipe no palco (local, sem enviar vídeo)
-- [ ] Árvore de acessibilidade (Windows UI Automation)
-- [ ] Controlo por visão como último recurso, com indicador visível e paragem imediata
-- [ ] Lista de aplicações bloqueadas
+- [x] Árvore de acessibilidade (Windows UI Automation): controlos numerados e planos de ações (J7)
+- [x] Controlo por visão como último recurso (OCR do Windows), com indicador visível (sobreposição) e paragem imediata (PARAR, Ctrl+Alt+P, mexer no rato)
+- [x] Lista de aplicações bloqueadas, verificada no servidor e no PC antes de cada passo e na janela do clique
 - [ ] Gate C: revisão de segurança do controlo do computador
+
+## Fase 4 · Artefactos e documentos
+
+O que o agente faz e o utilizador vê, edita e leva, na web e no desktop. O Jarvis do Eric não tem nada disto
+(só gera HTML/CSV e mostra markdown); o resto do trabalho em segundo plano está no
+[ROADMAP-JARVIS](ROADMAP-JARVIS.md), J10 a J14. Ainda não é para implementar.
+
+**Office (no servidor, bibliotecas livres)**
+- [ ] Word: criar (`python-docx`: títulos, tabelas, estilos da marca) e analisar (texto, tabelas, comentários,
+      alterações registadas)
+- [ ] Excel: criar (`openpyxl`: folhas, fórmulas, formatos, gráficos) e analisar (ler folhas e fórmulas, resumir,
+      encontrar erros; cálculos com pandas na caixa de areia)
+- [ ] PowerPoint: criar (`python-pptx`: modelo do banco, títulos, gráficos, notas) e analisar (texto e notas por
+      diapositivo)
+- [ ] PDF: ler (texto, tabelas) e gerar a partir de markdown/HTML
+- [ ] Modelos do banco (Word, Excel, PowerPoint) geridos pelo administrador; o agente usa-os por omissão
+- [ ] Skills próprias do BAIO para cada formato (escritas por nós: as da Anthropic não são de código aberto)
+
+**Artefactos**
+- [ ] `tbl_artifacts` (dono, conversa/projeto, tipo, versão, ficheiro no armazenamento); cada alteração é uma
+      versão nova
+- [ ] Descarregar qualquer artefacto (o original e, quando faz sentido, em PDF); ligações com validade curta
+- [ ] Anexos e artefactos entram no contexto da conversa (liga a "Anexos nas conversas" e "Ficheiros do projeto")
+
+**Ecrãs adaptativos**
+- [ ] Painel ao lado da conversa que escolhe o visualizador pelo conteúdo: markdown, código, HTML (iframe
+      isolado), imagem, PDF, docx, xlsx (grelha), pptx (diapositivos)
+- [ ] Editar no painel: markdown e texto (editor), folhas (células), e pedir alterações ao agente sobre uma
+      seleção; guardar cria uma versão nova, com histórico e voltar atrás
+- [ ] O mesmo painel no desktop (palco) e na web
+

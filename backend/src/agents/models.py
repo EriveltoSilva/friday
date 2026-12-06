@@ -52,6 +52,8 @@ class AgentRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     state: Mapped[dict] = mapped_column(JSONB, default=dict)
     started_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
     ended_at: Mapped[dt.datetime | None] = mapped_column()
+    # it may teach a procedure (agents/learning.py): {"status", "input", "used", "message_id"}
+    learn: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class ToolCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -78,3 +80,15 @@ class ToolCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     needs_confirmation: Mapped[bool] = mapped_column(default=False, server_default=false())
     confirmed_at: Mapped[dt.datetime | None] = mapped_column()
     duration_ms: Mapped[int | None] = mapped_column()
+
+
+class ProviderLimit(TimestampMixin, Base):
+    """A provider ("gemini") or one model ("gemini:gemini-3.8-flash") that can't be used
+    until a moment: out of quota or credit, overloaded, its key refused, gone, or down.
+    In the database so every worker skips it (agents/limits.py)."""
+
+    __tablename__ = "tbl_provider_limits"
+
+    key: Mapped[str] = mapped_column(String(96), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    until: Mapped[dt.datetime] = mapped_column()

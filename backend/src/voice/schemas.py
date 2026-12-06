@@ -12,6 +12,8 @@ class VoiceTokenResponse(BaseModel):
     token: str
     model: str
     expires: dt.datetime
+    # tools that take seconds: the client runs them without holding the conversation
+    slow: list[str] = Field(default_factory=list)
 
 
 class RunVoiceToolRequest(BaseModel):
@@ -22,3 +24,12 @@ class RunVoiceToolRequest(BaseModel):
 
 class VoiceToolResponse(BaseModel):
     result: dict  # goes back to the voice model as the function response
+
+
+class TranscriptionResponse(BaseModel):
+    text: str  # "" when nothing was said (silence, noise)
+    seconds: float
+
+
+class SpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=600)

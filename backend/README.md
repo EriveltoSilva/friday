@@ -41,7 +41,8 @@ um modelo falso: nunca gastam chamadas reais.
 | `src/chats/` | conversas, mensagens, resposta em streaming (SSE), voltas de voz | `/chats/*` |
 | `src/projects/` | conversas agrupadas, com instruções que o agente segue | `/projects/*` |
 | `src/agents/` | o agente: fornecedores de modelos, persona, contexto, resumos, títulos | — |
-| `src/voice/` | tokens de uso único para o Gemini Live (palco e web) | `/voice/*` |
+| `src/devices/` | PCs emparelhados com cada utilizador e a ligação deles (WebSocket); o que nunca se toca no PC | `/devices/*` |
+| `src/voice/` | tokens de uso único para o Gemini Live (palco e web); a voz clássica local (Whisper, Piper) | `/voice/*` |
 | `src/stage/` | o palco e este PC: presença, board, notas, media, ficheiros, rato/teclado | `/config` `/presence` `/tree` `/note` `/props` `/media/*` `/cmd` `/state` `/fs/*` `/desktop` |
 
 Cada módulo segue o mesmo padrão: `routes.py` (HTTP) → `services.py` (lógica) →
@@ -61,8 +62,15 @@ Cada módulo segue o mesmo padrão: `routes.py` (HTTP) → `services.py` (lógic
 | `GET /chats/models` | os modelos para escolher (por agora só o que está em uso está disponível) |
 | `POST /chats/{id}/voice` `{user, assistant}` | guardar uma volta da conversa de voz |
 | `GET/POST /projects` · `GET/PATCH/DELETE /projects/{id}` | projetos: nome, descrição, instruções |
+| `POST /devices/pairings` | código de 6 dígitos para emparelhar um PC (10 minutos) |
+| `POST /devices/pair` `{username, code, name, platform}` | o PC troca o código pelo seu token (mostrado uma vez) |
+| `GET /devices` · `DELETE /devices/{id}` | os meus PCs (e se estão ligados); desemparelhar |
+| `POST /devices/stop` | parar o que os meus PCs estão a fazer |
+| `WS /devices/connect?token=` | a ligação do PC (protocolo em `src/devices/hub.py`); a API corre com 1 worker |
 | `POST /voice/web-token` `{chat_id?}` | token de voz para a app web (precisa de sessão) |
 | `POST /voice/token` | token de voz para o palco, com as ferramentas do palco |
+| `POST /voice/transcribe` (WAV 16 kHz) | voz clássica: o que foi dito (faster-whisper; `uv sync --extra voice`) |
+| `POST /voice/speak` `{text}` | voz clássica: a frase em WAV (Piper pt-PT) |
 
 O token de sessão é um JWT que vai em `Authorization: Bearer ...`. O contexto é gerido aqui,
 não no browser: cada pergunta segue com a persona, quem pergunta, a data, as instruções do

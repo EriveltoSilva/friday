@@ -8,7 +8,12 @@ rotinas e o PC). Os módulos chamam-no; ele nunca importa os serviços deles.
 | `providers/` | um módulo por fornecedor (`gemini.py`, `deepseek.py`), cada um com `stream` e `complete`; `__init__` escolhe quem responde |
 | `prompts.py` | a persona de texto, a de voz (`persona_file`) e os prompts dos trabalhos pequenos |
 | `context.py` | funções puras que montam o que o modelo vê de uma conversa |
-| `runtime.py` | `stream_answer`, `complete`, `make_title`, `summarize`, `model_error` |
+| `runtime.py` | `stream_answer`, `complete`, `make_title`, `summarize` |
+| `errors.py` | `explain(exc)`: o código e a frase curta que o utilizador vê quando algo falha |
+| `policy.py` | `decide(tool, args, channel)`: seguro / perguntar / bloquear, antes de cada ferramenta |
+| `filters.py` | `TurnFilter`: tira do texto o pensamento, o eco de ferramentas e a volta repetida |
+| `limits.py` | modelos indisponíveis (`tbl_provider_limits`), o próximo livre e a nota de passagem |
+| `loop.py` | modelo → ferramentas → modelo; guarda contra repetições; para quando o modelo deixa de enviar |
 
 Um fornecedor novo: um módulo em `providers/` com as mesmas duas funções, uma entrada em
 `PROVIDERS` e o valor em `Settings.chat_provider`.

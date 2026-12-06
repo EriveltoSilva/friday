@@ -6,6 +6,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { FirstRun } from "@/components/settings/FirstRun";
+import { Settings } from "@/components/settings/Settings";
 import { type BootStatus, StageEngine } from "@/lib/stage/engine";
 import type { LiveStatus } from "@/lib/stage/live";
 import "./stage.css";
@@ -15,7 +17,7 @@ const HINT =
   "(solta a meio = inércia) · pinça na barra = mover · MÃO ABERTA a varrer → = voltar, ← = avançar, ↑↓ = página · " +
   "duas mãos = escalar · segura ~1s = rodar 3D · PALMAS = anel ao centro · ✌ parado = repor tudo · ESPREMER um cartão = resumo falado · " +
   "duas mãos abertas paradas ~1s = MODO COMPUTADOR (a mão vira o rato do Windows) · " +
-  "V ou orb VOZ = conversar com o assistente · rato também funciona · V voz / Z resumir / S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug";
+  "V ou orb VOZ = conversar com o assistente · rato também funciona · V voz / Z resumir / S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug / , definições";
 
 interface Toast {
   id: number;
@@ -34,6 +36,9 @@ export default function Stage() {
   const [desktopMode, setDesktopMode] = useState(false);
   const [voice, setVoice] = useState<LiveStatus>("off");
   const [captions, setCaptions] = useState({ user: "", assistant: "" });
+  const [wake, setWake] = useState(false); // the wake phrase is being listened for
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [engine, setEngine] = useState<StageEngine | null>(null);
 
   useEffect(() => {
     const engine = new StageEngine({
@@ -48,10 +53,22 @@ export default function Stage() {
         if (s === "off") setCaptions({ user: "", assistant: "" });
       },
       onCaption: (who, text) => setCaptions((c) => ({ ...c, [who]: text })),
+      onWake: setWake,
       onToast: (message, ms = 2500) => setToast({ id: Date.now(), message, ms }),
     });
     void engine.start();
-    return () => engine.stop();
+    setEngine(engine);
+    // Definições: from the tray menu, or the "," key
+    const offTray = (window as { jarvis?: { talk?: { onOpenSettings(fn: () => void): () => void } } }).jarvis?.talk?.onOpenSettings(() =>
+      setSettingsOpen(true),
+    );
+    const onKey = (e: KeyboardEvent) => e.key === "," && setSettingsOpen(true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      engine.stop();
+      offTray?.();
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   useEffect(() => {
@@ -116,6 +133,17 @@ export default function Stage() {
           {captions.assistant && <p className="assistant">{captions.assistant}</p>}
         </div>
       )}
+
+      {wake && voice === "off" && (
+        <div className="wake-dot" role="status" title="A ouvir a palavra de ativação (desliga em Definições)">
+          a ouvir «olá {engine?.talk.settings?.wake_name ?? "BAIO"}»
+        </div>
+      )}
+      <button type="button" className="settings-open" onClick={() => setSettingsOpen(true)} aria-label="Definições">
+        ⚙
+      </button>
+      {settingsOpen && engine && <Settings talk={engine.talk} onClose={() => setSettingsOpen(false)} />}
+      {!settingsOpen && status.phase === "ready" && <FirstRun onSettings={() => setSettingsOpen(true)} />}
 
       <p className="stage-hint">{HINT}</p>
       <div ref={debugRef} className="stage-debug" hidden />
