@@ -30,6 +30,7 @@ uv run alembic check          # do the models match the migrations?
 
 uv run task format            # ruff format + fix
 uv run task check             # format-check, lint, tests with coverage: the CI gate
+uv run task doctor            # is it ready? the /health/ready checks as JSON (exit 1 on a failure)
 ```
 
 ## Architecture
@@ -70,8 +71,9 @@ backend/
 └── tests/                   mirrors src/ (tests/<module>/test_*.py)
 ```
 
-Every router is mounted under `settings.api_prefix` (`/api/v1`); `/health` is the only
-route outside it. The web app (Next) and the desktop app (Vite/Electron) proxy their own
+Every router is mounted under `settings.api_prefix` (`/api/v1`); `/health` (alive) and
+`/health/ready` (database, migrations, keys, worker, relay: `src/health.py`, also
+`uv run task doctor`) are the only routes outside it. The web app (Next) and the desktop app (Vite/Electron) proxy their own
 `/api/*` to `<backend>/api/v1/*`, so browsers never call the backend cross-origin.
 
 ### Domain modules (`src/<domain>/`)

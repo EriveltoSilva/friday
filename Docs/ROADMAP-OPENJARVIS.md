@@ -67,26 +67,30 @@ temos, e cresce a cada fase seguinte. Marca `[x]` quando um item fica implementa
 
 ## O1 · Agente mais robusto
 
-- [ ] **Guarda de repetição mais forte** (`agents/loop.py`). Além da mesma chamada 3 vezes seguidas, apanha:
-  - ciclos A-B-A-B e A-B-C-A-B-C numa janela de 6;
-  - chamadas iguais não seguidas;
-  - um orçamento por ferramenta (ex.: estados e consultas que se repetem).
+- [x] **Guarda de repetição mais forte** (`agents/loop.py`). Além da mesma chamada 3 vezes seguidas, apanha:
+  - ciclos A-B-A-B e A-B-C-A-B-C nas últimas 6 chamadas (comparando as chamadas e o que deram);
+  - chamadas iguais não seguidas (a 4.ª igual é recusada);
+  - um orçamento por ferramenta numa execução (`Tool.budget`: 20 por omissão, 6 nas que consultam estados:
+    `list_agents`, `agent_report`, `list_jobs`, `pc_screenshot`, `pc_windows`, `pc_look`).
 
-  Avisa no primeiro ciclo e recusa no segundo.
-- [ ] **Encurtar o contexto em execuções longas.** Primeiro, sem modelo: cortar os resultados antigos de
-      ferramentas, juntar repetidos e tirar o texto que se repete. Só depois resumir. Vale para conversas longas e
-      para agentes em fundo.
-- [ ] **Prompt com prefixo fixo**, para os fornecedores aproveitarem a cache:
-  - primeiro o que não muda: persona, regras, índice de procedimentos;
-  - no fim o que muda: data e hora, memória, resumo.
-
-  Fica mais barato e a primeira palavra sai mais cedo.
-- [ ] **Ferramenta `calculator`.** Expressões avaliadas com segurança (AST, sem `eval`) e em `Decimal`: juros,
-      prestações, percentagens, câmbios. O prompt diz para nunca fazer contas de dinheiro "de cabeça".
-- [ ] **Health check a sério:**
-  - `/health/ready` verifica a base de dados, as migrações em dia, as chaves dos fornecedores, o worker vivo
-    (batimento) e o relay;
-  - `uv run task doctor` faz o mesmo na consola, com saída JSON;
+  Avisa no primeiro ciclo (`_aviso` no resultado) e recusa no segundo.
+- [x] **Encurtar o contexto em execuções longas** (`agents/compact.py`, para conversas e agentes em fundo).
+  Primeiro, sem modelo e a cada volta: os resultados antes dos 4 últimos ficam com 2000 caracteres, e um resultado
+  que a mesma ferramenta voltou a dar só aponta para o mais recente. Só se ainda passar de
+  `BAIO_AGENT_STEPS_CHARS` (100 000) é que o modelo resume os resultados antigos, uma vez; o resumo fica no lugar
+  de um resultado de ferramenta (informação, nunca a voz do utilizador). O histórico guardado não muda.
+- [x] **Prompt com prefixo fixo**, para os fornecedores aproveitarem a cache (`agents/context.py`):
+  - primeiro o que não muda: persona, regras, ferramentas, orientação de delegação, procedimentos, projeto;
+  - no fim o que muda: nome e data, memória, resumo.
+- [x] **Ferramenta `calculator`** (`agents/tools/calc.py`). A expressão é lida como árvore (AST), nunca corrida,
+      em `Decimal` (arredondamento bancário, metade para cima): juros, prestações (`pmt`), valor futuro (`fv`),
+      percentagens, câmbios. O prompt diz para nunca fazer contas de dinheiro "de cabeça".
+- [x] **Health check a sério** (`src/health.py`):
+  - `/health/ready` responde 200 ou 503 com o estado de cada parte: a base de dados, as migrações em dia, as
+    chaves dos fornecedores (só quais, nunca o valor), o worker (trabalhos atrasados e o batimento do `tick`) e o
+    relay a ouvir;
+  - `uv run task doctor` faz o mesmo na consola, com saída JSON e código de saída 1 se algo falha (o batimento e
+    o relay são do processo do servidor: a consola diz que não os vê);
   - `/health` continua a ser só "estou vivo".
 
 ## O2 · O resumo do dia (o centro deste roadmap)

@@ -10,13 +10,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from src import health as readiness
 from src.agents.routes import admin_router as persona_admin_router
 from src.agents.routes import limits_admin_router
 from src.auth.routes import router as auth_router
 from src.chats.routes import router as chats_router
 from src.connections.routes import router as connections_router
-from src.core.config import get_settings
+from src.core.config import SettingsDep, get_settings
 from src.core.database import migrate
 from src.core.database.seeds import ensure_admin
 from src.core.exceptions.handlers import register_exception_handlers
@@ -113,3 +115,10 @@ for router in [
 @app.get("/health", tags=["health"])
 async def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/health/ready", tags=["health"])
+async def ready(settings: SettingsDep) -> JSONResponse:
+    """Database, migrations, provider keys, worker and relay (src/health.py)."""
+    report = await readiness.ready(settings)
+    return JSONResponse(report, status_code=200 if report["ok"] else 503)

@@ -49,6 +49,7 @@ constraint-dependencies = [
 dev = "fastapi dev src/main.py --port 8000"
 start = "fastapi run src/main.py --host 127.0.0.1 --port 8000"
 migrate = "alembic upgrade head"
+doctor = "python -m src.health"
 format = "ruff format src tests alembic && ruff check --fix src tests alembic"
 format-check = "ruff format --check src tests alembic"
 lint = "ruff check src tests alembic"

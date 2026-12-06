@@ -95,6 +95,7 @@ TOOLS = [
     ),
     Tool(
         name="list_agents",
+        budget=6,  # asked again and again while waiting: a few looks are enough
         description="Os agentes em segundo plano do utilizador: estado e progresso.",
         parameters={"type": "object", "properties": {}},
         risk=Risk.READ,
@@ -103,6 +104,7 @@ TOOLS = [
     ),
     Tool(
         name="agent_report",
+        budget=6,  # asked again and again while waiting: a few looks are enough
         description="O relatório e os ficheiros de um agente (ou como vai, se ainda trabalha).",
         parameters={"type": "object", "properties": {"agent": AGENT}, "required": ["agent"]},
         risk=Risk.READ,

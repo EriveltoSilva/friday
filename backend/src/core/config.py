@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     agent_max_seconds: float = 180
     agent_max_tokens: int = 200_000
     agent_stall_seconds: float = 120  # no piece from the model for this long: stop the answer
+    # the tool rounds of one run sent to the model: above this, old results are summarised
+    # (agents/compact.py; before that they are cut, always)
+    agent_steps_chars: int = 100_000
     agent_fallbacks: int = 2  # other models to try when one fails (quota, credit, down...)
     # How often each user may run a tool (agents/rates.py): the defaults for everyone; the
     # administrator changes them for one user on the admin page (kept in the database).

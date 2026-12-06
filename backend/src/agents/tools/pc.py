@@ -256,6 +256,7 @@ TOOLS = [
     ),
     Tool(
         name="pc_screenshot",
+        budget=6,  # asked again and again while waiting: a few looks are enough
         description=(
             "Tira uma captura de uma janela do PC (nunca das aplicações proibidas) e guarda-a na "
             "pasta de trabalho, para o utilizador ver; usa pc_look para ler o que a janela tem."
@@ -268,6 +269,7 @@ TOOLS = [
     ),
     Tool(
         name="pc_windows",
+        budget=6,  # asked again and again while waiting: a few looks are enough
         description=(
             "Lista as janelas abertas no PC do utilizador (nunca toco nas marcadas hands_off)."
         ),
@@ -278,6 +280,7 @@ TOOLS = [
     ),
     Tool(
         name="pc_look",
+        budget=6,  # asked again and again while waiting: a few looks are enough
         description=(
             "Lê uma janela do PC: os controlos numerados (botões, campos, listas) com o texto "
             "que mostram. Chama-o antes de pc_act para saberes os nomes exatos."

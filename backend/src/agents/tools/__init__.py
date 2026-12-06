@@ -55,6 +55,7 @@ class Tool:
     policy: Callable[[dict], object] | None = None
     slow: bool = False  # takes seconds: the voice keeps talking while it runs (NON_BLOCKING)
     max_args: int = 20_000  # characters of arguments it accepts (write_file: whole pages)
+    budget: int = 20  # calls in one run (agents/loop.py); tools that poll get fewer
     extra: dict = field(default_factory=dict)
 
     def say(self, args: dict) -> str:
@@ -85,6 +86,7 @@ def _registry() -> dict[str, Tool]:
     from src.agents.tools import (
         background,
         build,
+        calc,
         command,
         connections,
         files,
@@ -99,7 +101,7 @@ def _registry() -> dict[str, Tool]:
 
     groups = [
         history, memory, skills, pc, web, files, command, plan, build, connections, background,
-        scheduled,
+        scheduled, calc,
     ]  # fmt: skip
     return {t.name: t for g in groups for t in g.TOOLS}
 

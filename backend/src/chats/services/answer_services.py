@@ -98,6 +98,7 @@ class AnswerService:
         )
         facts = await relevant_facts(self.db, self.settings, user.id, question)
         await self.db.commit()  # last_used_at of the facts
+        prefs = SettingsResponse.model_validate(await SettingsRepository(self.db).data(user.id))
         system, history = build_chat_context(
             user_name=user.full_name,
             summary=chat.summary,
@@ -108,9 +109,8 @@ class AnswerService:
             rules=persona.rules if persona else "",
             facts=[f.content for f in facts],
             skills=await SkillRepository(self.db).index(self.settings, user.id),
+            guidance=DELEGATE[prefs.delegate],  # the user's choice: part of the fixed start
         )
-        prefs = SettingsResponse.model_validate(await SettingsRepository(self.db).data(user.id))
-        system += DELEGATE[prefs.delegate]
         if prefs.morning_brief and chat.kind == "chat":
             system += await self._morning(user)
         if chat.kind == "intro":

@@ -61,6 +61,7 @@ TOOLS = [
     ),
     Tool(
         name="list_jobs",
+        budget=6,  # asked again and again while waiting: a few looks are enough
         description="As tarefas agendadas: quando correm, a próxima vez, a última e o erro.",
         parameters={"type": "object", "properties": {}},
         risk=Risk.READ,

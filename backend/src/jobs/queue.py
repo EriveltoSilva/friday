@@ -20,6 +20,7 @@ from src.jobs.repositories import JobRepository
 
 log = logging.getLogger(__name__)
 _tasks: set[asyncio.Task] = set()
+last_tick: dt.datetime | None = None  # when tick() last ran in this process
 
 
 async def _run(settings: Settings, job_id: uuid.UUID, kind: str, ref_id, payload: dict) -> None:
@@ -61,6 +62,8 @@ async def recover(settings: Settings) -> int:
 
 
 async def tick(settings: Settings, wait: bool = False) -> None:
+    global last_tick
+    last_tick = utcnow()  # the worker's heartbeat (src/health.py)
     await recover(settings)
     await news.deliver()
     await schedule.enqueue_due(settings)

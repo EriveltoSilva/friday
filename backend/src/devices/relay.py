@@ -37,6 +37,7 @@ SLACK_S = 10  # the other process stops the PC at the timeout; this waits a litt
 _pending: dict[str, asyncio.Future] = {}
 _progress: dict[str, Callable[[dict], None]] = {}
 _tasks: set[asyncio.Task] = set()
+listening = False  # LISTEN is on (the health check reads it: src/health.py)
 
 
 def channel(instance: str) -> str:
@@ -198,19 +199,22 @@ async def drain() -> int:
 
 
 async def listen(settings: Settings) -> None:  # pragma: no cover - runs for the process's life
+    global listening
     url = settings.database_url.replace("postgresql+psycopg://", "postgresql://")
     wait = 1
     while True:
         try:
             async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
                 await conn.execute(f'LISTEN "{channel(INSTANCE)}"')
-                wait = 1
+                listening, wait = True, 1
                 await drain()  # what came while nobody listened
                 async for _ in conn.notifies():
                     await drain()
         except asyncio.CancelledError:
+            listening = False
             raise
         except Exception:
+            listening = False
             log.exception("relay dos dispositivos: a ligar de novo em %ss", wait)
             await asyncio.sleep(wait)
             wait = min(wait * 2, 30)
