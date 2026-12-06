@@ -150,6 +150,5 @@ TOOLS = [
         label=lambda a: "Sim ao agente" if a.get("approve") else "Não ao agente",
         prepare=prepare_answer,
         policy=_answer_policy,
-        voice=False,
     ),
 ]

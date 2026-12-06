@@ -353,7 +353,6 @@ TOOLS = [
         run=pc_file,
         label=_file_label,
         prepare=prepare_file,
-        voice=False,
         max_args=MAX_CONTENT + 2_000,  # the file's text, up to what the PC accepts
     ),
 ]

@@ -3,7 +3,7 @@ import re
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.identity.enums import UserRole
 
@@ -61,6 +61,50 @@ class CrewChoice(BaseModel):
     effort: Effort | None = None
 
 
+# the brief's sections, in their default order (src/brief/sources.py); agenda, email, tasks
+# and messages arrive with the work connectors (ROADMAP-OPENJARVIS O3, O4)
+BRIEF_SECTIONS = ("attention", "baio", "reminders", "weather", "news")
+HOUR = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class BriefSettings(BaseModel):
+    """The day's brief (src/brief): when it is made, what it covers, how it is told."""
+
+    enabled: bool = False  # made at `at` on `days`, with a notification
+    at: str = Field("08:00", pattern=HOUR)
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(  # Monday 0
+        default_factory=lambda: [0, 1, 2, 3, 4], max_length=7
+    )
+    timezone: str = Field("", max_length=64)  # "" = the server's (BAIO_TIMEZONE)
+    sections: list[str] = Field(default_factory=lambda: list(BRIEF_SECTIONS), max_length=12)
+    city: str = Field("", max_length=80)  # the weather's
+    interests: list[Annotated[str, Field(min_length=2, max_length=40)]] = Field(
+        default_factory=list, max_length=8
+    )  # the news'
+    spoken: bool = True  # also the spoken form (the voice reads it)
+    call_me: str = Field("", max_length=40)  # "" = the first name
+    on_first_chat: bool = False  # the day's first conversation starts from it
+
+    @field_validator("sections")
+    @classmethod
+    def known_sections(cls, sections: list[str]) -> list[str]:
+        if unknown := [s for s in sections if s not in BRIEF_SECTIONS]:
+            raise ValueError(f"secções desconhecidas: {', '.join(unknown)}")
+        return list(dict.fromkeys(sections))
+
+    @field_validator("timezone")
+    @classmethod
+    def a_timezone(cls, tz: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        if tz:
+            try:
+                ZoneInfo(tz)
+            except (ZoneInfoNotFoundError, ValueError) as e:
+                raise ValueError("fuso horário desconhecido (ex.: Africa/Luanda)") from e
+        return tz
+
+
 class SettingsResponse(BaseModel):
     """A user's preferences, defaults included (GET /me/settings)."""
 
@@ -79,10 +123,18 @@ class SettingsResponse(BaseModel):
     # background agents: only when the user asks (ask), or also on its own for long work (auto)
     delegate: Literal["ask", "auto"] = "ask"
     crew: dict[str, CrewChoice] = Field(default_factory=dict)  # scout, builder... (jobs/crew.py)
-    morning_brief: bool = False  # the first conversation of the day starts with a brief
+    brief: BriefSettings = Field(default_factory=BriefSettings)
     # the agent for complex tasks (agents/engines.py): whichever is installed, one, or none
     engine: Engine = "auto"
     engine_where: EngineWhere = "auto"  # on the PC (desktop app), the server, or the PC first
+
+    @model_validator(mode="before")
+    @classmethod
+    def old_morning_brief(cls, data):
+        """Saved before the day's brief: morning_brief became brief.on_first_chat."""
+        if isinstance(data, dict) and "morning_brief" in data and "brief" not in data:
+            data = {**data, "brief": {"on_first_chat": bool(data["morning_brief"])}}
+        return data
 
 
 # words heard all the time, and other assistants' names: as a wake name they'd wake it by
@@ -136,7 +188,7 @@ class PatchSettingsRequest(BaseModel):
     crew: dict[Annotated[str, Field(pattern=r"^[a-z]{3,16}$")], CrewChoice] | None = Field(
         None, max_length=10
     )
-    morning_brief: bool | None = None
+    brief: BriefSettings | None = None  # replaced whole
     engine: Engine | None = None
     engine_where: EngineWhere | None = None
 

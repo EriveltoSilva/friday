@@ -72,5 +72,5 @@ def test_too_big():
 
 def test_it_is_a_read_tool_for_voice_too():
     tool = TOOLS["calculator"]
-    assert tool.risk == "read" and tool.voice
+    assert tool.risk == "read"
     assert tool.say({"expression": "1 + 1"}) == "Calculei «1 + 1»"

@@ -3,7 +3,8 @@ and what the administrator changed for one user (the admin page)."""
 
 import uuid
 
-from src.agents import loop, rates
+from src.agents import rates
+from src.agents import voice as agent_voice
 from src.agents.enums import Channel
 from src.agents.tools import ToolContext
 from tests.agents.test_loop import ask, call, new_chat
@@ -134,5 +135,5 @@ async def test_a_user_who_runs_a_tool_too_often_is_refused(settings, client, age
         json={"every": {"per_minute": 0, "per_hour": 1}},
     )
     ctx = ToolContext(settings, uuid.UUID(user_id), uuid.UUID(chat_id), Channel.VOICE)
-    got = await loop.run_voice_tool(ctx, "search_history", {"query": "x"})
+    got = await agent_voice.run(ctx, "search_history", {"query": "x"})
     assert got["reason"] == "rate_limit" and "última hora" in got["error"]

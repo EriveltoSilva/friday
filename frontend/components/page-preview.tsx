@@ -25,7 +25,17 @@ export function withPolicy(html: string): string {
 
 export const isPage = (path: string) => /\.html?$/i.test(path);
 
-export function PagePreview({ path, name, onClose }: { path: string; name: string; onClose: () => void }) {
+export function PagePreview({
+  path,
+  name,
+  onClose,
+  plain = false,
+}: {
+  path: string;
+  name: string;
+  onClose: () => void;
+  plain?: boolean; // not a page: shown as text
+}) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -59,6 +69,10 @@ export function PagePreview({ path, name, onClose }: { path: string; name: strin
           <p className="p-4 text-sm text-destructive">{error}</p>
         ) : html === null ? (
           <p className="p-4 text-sm text-muted-foreground">A abrir...</p>
+        ) : plain && /[\u0000\uFFFD]/.test(html.slice(0, 4000)) ? (
+          <p className="p-4 text-sm text-muted-foreground">Este ficheiro não se mostra aqui: descarrega-o.</p>
+        ) : plain ? (
+          <pre className="flex-1 overflow-auto p-4 text-xs whitespace-pre-wrap">{html}</pre>
         ) : (
           <iframe
             title={name}

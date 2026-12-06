@@ -3,7 +3,7 @@
     decide(tool, args, channel) -> Verdict(level, reason, unskippable)
 
     safe   runs at once
-    ask    waits for the user's explicit yes (the confirmation card)
+    ask    waits for the user's explicit yes (the card; by voice, a yes the client heard)
     block  never runs, and never reaches a confirmation: the model gets the reason
 
 `unskippable` marks the confirmations no setting may ever turn off: actions named
@@ -66,13 +66,9 @@ def decide(tool, args: dict, channel: Channel = Channel.TEXT, label: str = "") -
     if INJECTION.search(_text(args)):
         return Verdict("block", "os argumentos tentam contornar as regras")
     if tool.policy and (verdict := tool.policy(args)):
-        if verdict.level == "ask" and channel == Channel.VOICE:
-            return Verdict("block", "isto precisa de confirmação: pede-o por texto")
         return verdict
     action = bool(ACTION_VERBS.search(_words(tool.name)) or ACTION_VERBS.search(label))
     asks = tool.risk == Risk.IRREVERSIBLE or (action and tool.risk != Risk.READ)
-    if asks and channel == Channel.VOICE:
-        return Verdict("block", "isto precisa de confirmação: pede-o por texto")
     if asks:
         return Verdict("ask", "precisa do sim do utilizador", unskippable=action)
     return Verdict("safe")

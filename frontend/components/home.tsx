@@ -19,11 +19,24 @@ import { Composer } from "@/components/composer";
 import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
+import { PagePreview } from "@/components/page-preview";
+import { VoiceConfirmCard } from "@/components/voice-confirm";
 import { VoiceFailureCard } from "@/components/voice-failure";
 import { rememberError } from "@shared/errors.ts";
 import type { ClassicEvent } from "@shared/voice/classic.ts";
 import { useVoice } from "@/hooks/use-voice";
-import { api, type Chat, patch, PENDING, post, type UserSettings, streamAnswer, type VoiceSaved } from "@/lib/api";
+import {
+  api,
+  type Chat,
+  patch,
+  PENDING,
+  post,
+  type ShownFile,
+  shownUrl,
+  type UserSettings,
+  streamAnswer,
+  type VoiceSaved,
+} from "@/lib/api";
 
 function greeting(name: string): string {
   const h = new Date().getHours();
@@ -66,7 +79,9 @@ export function Home() {
     },
     [chosen, reloadChats],
   );
-  const voice = useVoice({ onTurn: saveTurn, onEnd: endCall, ask: askByVoice });
+  // open_file: a file of mine from any conversation, project or agent, shown here
+  const [opened, setOpened] = useState<ShownFile | null>(null);
+  const voice = useVoice({ onTurn: saveTurn, onEnd: endCall, ask: askByVoice, onShow: setOpened });
   const { status, saving } = voice;
 
   // the voice ended: open what was said, as a conversation
@@ -118,8 +133,12 @@ export function Home() {
           <Composer onSend={start} busy={busy} voice={voice} />
           {!talking && <WelcomeCard />}
           <div className="mt-3">
+            <VoiceConfirmCard voice={voice} />
             <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
           </div>
+          {opened && (
+            <PagePreview path={shownUrl(opened)} name={opened.name} plain={!opened.page} onClose={() => setOpened(null)} />
+          )}
           {error && (
             <p className="mt-3 text-center text-sm text-destructive">{error}</p>
           )}

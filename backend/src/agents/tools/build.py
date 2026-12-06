@@ -94,7 +94,6 @@ TOOLS = [
         risk=Risk.READ,
         run=check_page,
         label=lambda a: f"Verifiquei {a.get('path') or 'index.html'}",
-        voice=False,
     ),
     Tool(
         name="run_builder",
@@ -117,7 +116,6 @@ TOOLS = [
         run=run_builder,
         label=lambda a: f"Motor de código: «{a.get('task', '')}»",
         policy=lambda a: Verdict("ask", "o agente de código escreve e corre programas"),
-        voice=False,
         slow=True,
     ),
 ]

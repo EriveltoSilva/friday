@@ -50,7 +50,6 @@ class Tool:
     label: Callable[[dict], str]
     # irreversible tools: resolve the arguments and say what will happen, before asking
     prepare: Callable[[ToolContext, dict], Awaitable[tuple[dict, str]]] | None = None
-    voice: bool = True  # offered in voice conversations (never the irreversible ones)
     # its own rule, before the general ones (agents/policy.py): a Verdict, or None to go on
     policy: Callable[[dict], object] | None = None
     slow: bool = False  # takes seconds: the voice keeps talking while it runs (NON_BLOCKING)
@@ -85,6 +84,7 @@ def plain(label: str) -> str:
 def _registry() -> dict[str, Tool]:
     from src.agents.tools import (
         background,
+        brief,
         build,
         calc,
         command,
@@ -101,7 +101,7 @@ def _registry() -> dict[str, Tool]:
 
     groups = [
         history, memory, skills, pc, web, files, command, plan, build, connections, background,
-        scheduled, calc,
+        scheduled, calc, brief,
     ]  # fmt: skip
     return {t.name: t for g in groups for t in g.TOOLS}
 
@@ -109,17 +109,13 @@ def _registry() -> dict[str, Tool]:
 TOOLS: dict[str, Tool] = _registry()
 
 
-def specs(channel: Channel = Channel.TEXT, allowed: tuple[str, ...] | None = None) -> list[dict]:
-    return [
-        t.spec()
-        for t in TOOLS.values()
-        if (channel == Channel.TEXT or (t.voice and t.risk != Risk.IRREVERSIBLE))
-        and (allowed is None or t.name in allowed)
-    ]
+def specs(allowed: tuple[str, ...] | None = None) -> list[dict]:
+    """The same tools for text and voice (a voice confirmation: agents/voice.py)."""
+    return [t.spec() for t in TOOLS.values() if allowed is None or t.name in allowed]
 
 
 def gemini_live_declarations() -> list[dict]:
-    """The voice tools, as Gemini Live function declarations (its schema types are upper case)."""
+    """The tools, as Gemini Live function declarations (its schema types are upper case)."""
 
     def upper(schema: dict) -> dict:
         out = {k: v for k, v in schema.items() if k not in ("type", "properties", "items")}
@@ -139,10 +135,10 @@ def gemini_live_declarations() -> list[dict]:
             "parameters": upper(s["parameters"]),
             "behavior": "NON_BLOCKING" if TOOLS[s["name"]].slow else "BLOCKING",
         }
-        for s in specs(Channel.VOICE)
+        for s in specs()
     ]
 
 
 def slow_tools() -> list[str]:
     """The voice tools that take seconds (the client answers them as a separate group)."""
-    return [s["name"] for s in specs(Channel.VOICE) if TOOLS[s["name"]].slow]
+    return [s["name"] for s in specs() if TOOLS[s["name"]].slow]

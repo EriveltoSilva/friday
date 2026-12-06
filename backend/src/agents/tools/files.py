@@ -44,12 +44,77 @@ def write_file(ctx: ToolContext, args: dict) -> dict:
     return workspace.write_file(ctx.settings, ctx.user_id, _folder(ctx), path, content, append)
 
 
+async def _where(ctx: ToolContext, area: str) -> str:
+    """The area in words: «the conversation X», «the agent Y», «the project Z»."""
+    import uuid
+
+    from src.chats.models import Chat
+    from src.core.database import get_sessionmaker
+    from src.jobs.models import BackgroundAgent
+    from src.projects.models import Project
+
+    kind, ref = area.split("/")
+    model, what, field = {
+        "chats": (Chat, "a conversa", "title"),
+        "agents": (BackgroundAgent, "o agente", "title"),
+        "projects": (Project, "o projeto", "name"),
+    }[kind]
+    async with get_sessionmaker()() as db:
+        row = await db.get(model, uuid.UUID(ref))
+    return f"{what} «{getattr(row, field)}»" if row and row.user_id == ctx.user_id else what
+
+
+async def open_file(ctx: ToolContext, args: dict) -> dict:
+    """Find one of the user's files, in any conversation, project or agent, and show it:
+    the client (the desktop's stage, the web) opens what comes in `show`."""
+    query = str(args.get("name", "")).strip()
+    found = workspace.find(ctx.settings, ctx.user_id, query)
+    if not found:
+        return {"error": f"não encontrei nenhum ficheiro teu com «{query}»"}
+    best = found[0]
+    show = {
+        "area": best["area"],
+        "path": best["path"],
+        "name": best["name"],
+        "page": best["name"].lower().endswith((".html", ".htm")),
+    }
+    out = {
+        "opened": best["name"],
+        "from": await _where(ctx, best["area"]),
+        "show": show,
+        "_como": "já está aberto no ecrã do utilizador: diz-lhe numa frase o que abriste",
+    }
+    if others := [f"{f['name']} ({f['path']})" for f in found[1:]]:
+        out["also_found"] = others  # if it was not this one, open another by its path
+    return out
+
+
 PATH = {
     "type": "string",
     "description": "caminho relativo à pasta de trabalho, p. ex. site/index.html",
 }
 
 TOOLS = [
+    Tool(
+        name="open_file",
+        description=(
+            "Abre no ecrã do utilizador um ficheiro dele que está no servidor (uma página "
+            "web, um relatório, um documento), feito nesta ou em qualquer conversa, projeto "
+            "ou agente passado. Procura pelo nome ou por palavras (ex.: «data engineering», "
+            "«relatorio.html»). Usa quando ele pede para abrir, mostrar ou ver um ficheiro. "
+            "Ficheiros do PC dele abrem-se com open_path."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "o nome ou palavras do ficheiro"}
+            },
+            "required": ["name"],
+        },
+        risk=Risk.READ,
+        run=open_file,
+        label=lambda args: f"Abri «{str(args.get('name', ''))[:80]}»",
+    ),
     Tool(
         name="list_files",
         description="Lista os ficheiros da tua pasta de trabalho (desta conversa ou projeto).",
@@ -99,7 +164,6 @@ TOOLS = [
         risk=Risk.WRITE,
         run=write_file,
         label=lambda a: f"Escrevi {a.get('path', '')}",
-        voice=False,
         max_args=1_000_000,  # a whole page, CSS and JS inside (the quota still counts)
     ),
 ]

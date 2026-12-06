@@ -41,7 +41,18 @@ export interface ToolUse {
   name: string;
   status: "done" | "error" | "refused";
   label: string;
+  show?: ShownFile; // open_file: a file of mine on the server, to show now
 }
+
+/** A file of mine on the server (any conversation, project or agent), shown by open_file. */
+export interface ShownFile {
+  area: string;
+  path: string;
+  name: string;
+  page: boolean;
+}
+
+export const shownUrl = (f: ShownFile) => `/me/files?${new URLSearchParams({ area: f.area, path: f.path })}`;
 
 export interface Project {
   id: string;
@@ -67,9 +78,75 @@ export interface UserSettings {
   tour_done: boolean; // the first-run steps were seen or skipped
   delegate: "ask" | "auto"; // background agents only when asked, or also on its own
   crew: Record<string, { model: string | null; effort: "low" | "medium" | "high" | null }>;
-  morning_brief: boolean; // the day's first conversation starts with a brief
+  brief: BriefSettings; // the day's brief (O meu dia)
   engine: "auto" | "claude" | "codex" | "none"; // the agent for complex tasks
   engine_where: "auto" | "pc" | "server"; // on my PC (desktop app), the server, or the PC first
+}
+
+/** The day's brief: when it is made, what it covers, how it is told (Definições → O meu dia). */
+export interface BriefSettings {
+  enabled: boolean; // made at `at` on `days`, with a notification
+  at: string; // "08:00"
+  days: number[]; // Monday 0
+  timezone: string; // "" = the server's
+  sections: BriefSectionKey[];
+  city: string;
+  interests: string[];
+  spoken: boolean;
+  call_me: string;
+  on_first_chat: boolean; // the day's first conversation starts from it
+}
+
+export type BriefSectionKey = "attention" | "baio" | "reminders" | "weather" | "news";
+
+/** One fact of the day, with its origin (`id`: kind:ref) and what can be done about it. */
+export interface BriefItem {
+  id: string;
+  title: string;
+  when: string;
+  who: string;
+  detail: string;
+  important: boolean;
+  action: { kind: string; label: string; target: string } | null;
+}
+
+export interface BriefSection {
+  key: BriefSectionKey;
+  title: string;
+  items: BriefItem[];
+  error: string; // "não consegui ler o X": the rest goes on
+}
+
+/** GET /me/brief: today's (made when there is none, or with ?refresh=true). */
+export interface DailyBrief {
+  id: string;
+  day: string;
+  status: string;
+  sections: BriefSection[];
+  text: string;
+  spoken: string;
+  model: string; // "" = put together without a model
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  kind: "agent" | "job" | "confirm" | "skill" | "reminder";
+  title: string;
+  status: string;
+  detail: string;
+  at: string | null;
+  chat_id: string | null;
+}
+
+/** GET /me/activity: everything running, or that ran, on the user's behalf. */
+export interface Activity {
+  running: ActivityItem[];
+  waiting: ActivityItem[];
+  upcoming: ActivityItem[];
+  recent: ActivityItem[];
+  errors: ActivityItem[];
 }
 
 /** The agents for complex tasks (Claude Code, Codex) and where each can run. */

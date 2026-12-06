@@ -88,7 +88,6 @@ TOOLS = [
         risk=Risk.IRREVERSIBLE,
         run=forget,
         prepare=prepare_forget,
-        voice=False,
         label=lambda args: f"Esqueci: «{args.get('fact', '')}»",
     ),
 ]

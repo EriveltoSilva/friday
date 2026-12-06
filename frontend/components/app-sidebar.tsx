@@ -23,6 +23,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sun,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -110,6 +111,14 @@ export function AppSidebar() {
             >
               <Search />
               <span>Pesquisar</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="O meu dia" isActive={pathname === "/hoje"}>
+              <Link href="/hoje" onClick={closeOnMobile}>
+                <Sun />
+                <span>O meu dia</span>
+              </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>

@@ -6,12 +6,15 @@ GET    /admin/users/{id}/tool-limits                 how often that user may run
 PUT    /admin/users/{id}/tool-limits {every, tools}  their own limits (0: no limit)
 DELETE /admin/users/{id}/tool-limits                 back to the defaults (the settings)
 (administrators only)
+
+GET    /me/files?area=&path=      one of my files, in any conversation, project or agent (open_file)
 """
 
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse
 
 from src.agents.schemas import (
     PersonaResponse,
@@ -24,8 +27,10 @@ from src.agents.services import (
     ToolLimitService,
     get_persona_service,
     get_tool_limit_service,
+    workspace_file,
 )
-from src.core.security import AdminUser
+from src.core.config import SettingsDep
+from src.core.security import AdminUser, CurrentUser
 
 admin_router = APIRouter(prefix="/admin/persona", tags=["admin"])
 Service = Annotated[PersonaService, Depends(get_persona_service)]
@@ -76,3 +81,12 @@ async def reset_tool_limits(
     user_id: uuid.UUID, admin: AdminUser, service: Limits
 ) -> ToolLimitsResponse:
     return await service.reset(user_id)
+
+
+files_router = APIRouter(prefix="/me/files", tags=["files"])
+
+
+@files_router.get("")
+async def my_file(area: str, path: str, user: CurrentUser, settings: SettingsDep) -> FileResponse:
+    file = workspace_file(settings, user, area, path)
+    return FileResponse(file, filename=file.name)  # a download, never shown as a page here

@@ -11,6 +11,8 @@ import { FirstRun } from "@/components/settings/FirstRun";
 import { Settings } from "@/components/settings/Settings";
 import { type BootStatus, StageEngine } from "@/lib/stage/engine";
 import type { LiveStatus } from "@/lib/stage/live";
+import type { Approval, Shown } from "@/lib/stage/talk";
+import { PageViewer } from "./PageViewer";
 import "./stage.css";
 
 const HINT =
@@ -40,6 +42,8 @@ export default function Stage() {
   const [wake, setWake] = useState(false); // the wake phrase is being listened for
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [engine, setEngine] = useState<StageEngine | null>(null);
+  const [approval, setApproval] = useState<Approval | null>(null); // an action waiting for a yes
+  const [shownFile, setShownFile] = useState<Shown | null>(null); // open_file: a file on the server
 
   useEffect(() => {
     const engine = new StageEngine({
@@ -55,6 +59,8 @@ export default function Stage() {
       },
       onCaption: (who, text) => setCaptions((c) => ({ ...c, [who]: text })),
       onWake: setWake,
+      onApproval: setApproval,
+      onShow: setShownFile,
       onToast: (message, ms = 2500) => setToast({ id: Date.now(), message, ms }),
     });
     void engine.start();
@@ -132,6 +138,26 @@ export default function Stage() {
           <span className={`voice-dot ${voice}`}>{voice === "connecting" ? "a ligar…" : "voz"}</span>
           {captions.user && <p className="you">{captions.user}</p>}
           {captions.assistant && <p className="assistant">{captions.assistant}</p>}
+        </div>
+      )}
+
+      {shownFile && <PageViewer file={shownFile} onClose={() => setShownFile(null)} />}
+
+      {approval && engine && (
+        <div className="stage-approval" role="alertdialog" aria-label="Aprovar a ação">
+          <div className="approval-orb">
+            <small>precisa do teu sim</small>
+            <p>{approval.what || "uma ação espera pela tua aprovação"}</p>
+            <div className="approval-buttons">
+              <button type="button" className="approve" onClick={() => void engine.talk.answer(true)}>
+                Aprovo
+              </button>
+              <button type="button" className="deny" onClick={() => void engine.talk.answer(false)}>
+                Nego
+              </button>
+            </div>
+            <small className="muted">ou diz «eu aprovo» / «eu nego»</small>
+          </div>
         </div>
       )}
 

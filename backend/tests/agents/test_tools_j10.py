@@ -239,7 +239,10 @@ async def test_plan_steps(ctx):
 
 
 async def test_files_tool_labels():
-    assert file_tools.TOOLS[3].label({"path": "a.md"}) == "Escrevi a.md"
+    assert (
+        next(t for t in file_tools.TOOLS if t.name == "write_file").label({"path": "a.md"})
+        == "Escrevi a.md"
+    )
 
 
 def test_a_whole_page_is_not_too_big_for_write_file():

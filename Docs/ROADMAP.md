@@ -9,7 +9,9 @@ controlo do PC...) tem roadmap próprio, já concluído: [ROADMAP-JARVIS](comple
 
 O que vamos trazer do OpenJarvis (o resumo do dia por secções, falado no desktop e na web; conectores do trabalho e
 pessoais; canais como o Teams; modelos no banco e custos; segurança dos dados) está em
-[ROADMAP-OPENJARVIS](ROADMAP-OPENJARVIS.md).
+[ROADMAP-OPENJARVIS](ROADMAP-OPENJARVIS.md). Feito: O0 (segurança), O1 (agente mais robusto) e a primeira fase do O2
+(o resumo do dia com as fontes que já temos, a página O meu dia, o tempo, os lembretes, a atividade, e a voz com as
+mesmas ferramentas e confirmações que o texto).
 
 ## Fundações
 

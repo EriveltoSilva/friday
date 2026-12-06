@@ -196,7 +196,7 @@ def test_pc_act_policy():
     risky = {"window": "Banco", "steps": [{"do": "click_text", "text": "Pagar"}]}
     verdict = decide(act, risky)
     assert verdict.level == "ask" and verdict.unskippable
-    assert decide(act, risky, Channel.VOICE).level == "block"
+    assert decide(act, risky, Channel.VOICE).level == "ask"  # by voice too: a spoken yes
     assert decide(TOOLS["pc_file"], {"action": "delete", "path": "C:\\x"}).level == "ask"
 
 

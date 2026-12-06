@@ -9,6 +9,7 @@ a user's whole workspace has a quota (settings.workspace_quota_mb).
 """
 
 import io
+import re
 import shutil
 import uuid
 import zipfile
@@ -148,6 +149,47 @@ def file_path(folder: Path, path: str) -> Path:
     if not p.is_file():
         raise WorkspaceError(f"não existe o ficheiro {path}")
     return p
+
+
+AREA = re.compile(r"^(chats|projects|agents)/[0-9a-f-]{36}$")
+MAX_SCAN = 5_000  # files looked at when searching a user's whole workspace
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.split(r"[^\w]+", text.lower().replace("_", " ")) if w]
+
+
+def find(settings: Settings, user_id: uuid.UUID, query: str, limit: int = 5) -> list[dict]:
+    """A user's files in every area (conversations, projects, agents) whose path matches
+    `query` ("data engineering", "relatorio.html", "site/index.html"): the best first,
+    and the newest among equals. [{area, path, name, bytes, modified}]"""
+    root = user_root(settings, user_id)
+    wanted, exact = _words(query), query.strip().lower().lstrip("/")
+    if not wanted or not root.is_dir():
+        return []
+    scored = []
+    for i, p in enumerate(root.glob("*/*/**/*")):
+        if i >= MAX_SCAN:
+            break
+        rel = p.relative_to(root).parts
+        area, path = "/".join(rel[:2]), "/".join(rel[2:])
+        if not p.is_file() or not AREA.match(area) or any(x.startswith(".") for x in rel):
+            continue
+        name = p.name.lower()
+        words = _words(path)
+        if path.lower() == exact or name == exact:
+            score = 3
+        elif all(any(w in x for x in words) for w in wanted):
+            score = 2 if all(w in name for w in wanted) else 1
+        else:
+            continue
+        stat = p.stat()
+        scored.append((score, stat.st_mtime, area, path, p.name, stat.st_size))
+    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    return [
+        {"area": a, "path": path, "name": n, "bytes": b, "modified": m}
+        for _, m, a, path, n, b in scored[:limit]
+    ]
 
 
 def zip_folder(folder: Path) -> bytes:

@@ -22,11 +22,12 @@ from src.agents.context import build_chat_context
 from src.agents.enums import RunStatus
 from src.agents.memory import extract_memories, learn_from_turns, relevant_facts
 from src.agents.models import AgentRun
-from src.agents.prompts import DELEGATE, PERSONA, morning_note
+from src.agents.prompts import DELEGATE, PERSONA, brief_note, morning_note
 from src.agents.providers import missing_key, resolve_model
 from src.agents.repositories import PersonaRepository, RunRepository
 from src.agents.runtime import DEFAULT_TITLE
 from src.agents.tools import ToolContext
+from src.brief.repositories import BriefRepository
 from src.chats.enums import MessageRole
 from src.chats.models import Chat, Message
 from src.chats.repositories import ChatRepository
@@ -111,7 +112,7 @@ class AnswerService:
             skills=await SkillRepository(self.db).index(self.settings, user.id),
             guidance=DELEGATE[prefs.delegate],  # the user's choice: part of the fixed start
         )
-        if prefs.morning_brief and chat.kind == "chat":
+        if prefs.brief.on_first_chat and chat.kind == "chat":
             system += await self._morning(user)
         if chat.kind == "intro":
             answers = [m for m in messages if m.role == MessageRole.USER]
@@ -128,6 +129,9 @@ class AnswerService:
         start = dt.datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
         if await self.chats.questions_since(user.id, start) != 1:
             return ""
+        brief = await BriefRepository(self.db).of_day(user.id, start.date())
+        if brief and brief.status == "ready" and brief.text:
+            return brief_note(brief.text)
         unread, today = await morning(self.db, user.id, start, start + dt.timedelta(days=1))
         return morning_note(unread, today) if unread or today else ""
 

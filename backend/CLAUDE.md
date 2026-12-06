@@ -50,6 +50,9 @@ backend/
 │   │   └── filesystem.py    safe_join, resolve, find_places (paths on this computer)
 │   ├── auth/                signup, login, me, password            /auth/*
 │   ├── identity/            users, roles, settings                  /admin/users/*, /me/settings
+│   ├── brief/               the day's brief by sections (sources, compose: checked against
+│   │                        the facts), kept per day; activity; reminders; Open-Meteo
+│   │                        /me/brief*, /me/activity, /me/reminders/*
 │   ├── chats/               conversations and messages, streaming   /chats/*
 │   ├── projects/            conversations grouped, with instructions /projects/*
 │   ├── agents/              the agent: providers, tools, the loop, runs, memory,
@@ -107,12 +110,14 @@ desktop) share.
 | `errors.py` | the error catalog: stable codes (E10…) and short pt-PT lines; `explain(exc)`, `event(error)` |
 | `tools/` | the tools, each with a risk: read, write, irreversible (needs the user's yes) |
 | `loop.py` | model → tools → model, within the limits of a run (steps, seconds, tokens, stalls); the loop guard |
+| `voice.py` | the tools a voice asks for: the same as text, and the same confirmations (a click, or the yes the client heard) |
+| `compact.py` | a long run's context kept small: old results cut, repeats pointed at, then summarised once |
 | `policy.py` | the verdict before every tool: safe, ask (confirmation), block |
 | `filters.py` | what the model streams but the user never sees |
 | `limits.py` | providers out of quota/credit/down (`tbl_provider_limits`) and the fallback model |
 | `runs.py` | one run at a time per conversation (queue, cancel, reject), the tool audit |
 | `memory.py` | facts about the user: the relevant ones for an answer, the extraction after it |
-| `workspace.py` | each user's files on the server: an area per chat, project or background agent, with a quota |
+| `workspace.py` | each user's files on the server: an area per chat, project or background agent, with a quota; `find` (by name, across all areas: `open_file`, served by `GET /me/files`) |
 | `web.py` | `web_fetch` for any model: public addresses only (every redirect checked), the page's text |
 | `sandbox.py` | `run_command` in a throwaway container (no network, limits) and the command classifier |
 | `pages.py` | `check_page`: a complete page, nothing loaded from outside, before it is delivered |

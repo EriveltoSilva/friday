@@ -48,7 +48,6 @@ TOOLS = [
         label=lambda a: f"Correr «{str(a.get('command', ''))[:80]}»",
         prepare=prepare,
         policy=command_policy,
-        voice=False,
         slow=True,
     ),
 ]

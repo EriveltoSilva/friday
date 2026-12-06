@@ -64,7 +64,7 @@ import {
   textView,
 } from "./explorer";
 import type { LiveStatus } from "./live";
-import { Talk } from "./talk";
+import { type Approval, type Shown, Talk } from "./talk";
 import { type HandReading, type Landmark, handSpeed, isClawPose, readHand } from "./hands";
 import {
   type ModelScene,
@@ -115,6 +115,8 @@ export interface StageEngineOptions {
   onVoice?: (status: LiveStatus) => void; // a voice conversation is on / off
   onCaption?: (who: "user" | "assistant", text: string) => void; // what was just said
   onWake?: (listening: boolean) => void; // the wake phrase is being listened for
+  onApproval?: (approval: Approval | null) => void; // an action asked by voice waits for a yes
+  onShow?: (file: Shown | null) => void; // a file of the user's on the server, shown (null: closed)
 }
 
 export class StageEngine {
@@ -174,6 +176,8 @@ export class StageEngine {
       },
       onWakeListening: (on) => this.opts.onWake?.(on),
       runTool: (name, args) => this.runTool(name, args),
+      onApproval: (approval) => this.opts.onApproval?.(approval),
+      onShow: (file) => this.opts.onShow?.(file),
     });
   }
 
@@ -1172,6 +1176,7 @@ export class StageEngine {
         return "mostrado";
       }
       case "clear_screen":
+        this.opts.onShow?.(null);
         this.applyCommands([{ a: "clear" }]);
         this.summonRing();
         return "ecrã limpo";

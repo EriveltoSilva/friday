@@ -87,7 +87,6 @@ TOOLS = [
         run=add_connection,
         label=lambda a: f"Ligar {a.get('name', '')}",
         prepare=prepare_add,
-        voice=False,
     ),
     Tool(
         name="connection_tools",
@@ -122,7 +121,6 @@ TOOLS = [
         label=lambda a: f"Em {a.get('name', '')}: {a.get('tool', '')}",
         prepare=prepare_use,
         policy=lambda a: Verdict("ask", "agir numa app precisa do teu sim", unskippable=True),
-        voice=False,
     ),
     Tool(
         name="remove_connection",
@@ -136,6 +134,5 @@ TOOLS = [
         run=remove_connection,
         label=lambda a: f"Desligar {a.get('name', '')}",
         prepare=prepare_remove,
-        voice=False,
     ),
 ]

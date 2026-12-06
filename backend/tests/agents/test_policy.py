@@ -32,7 +32,7 @@ OWN_RULE = dataclasses.replace(
         (WRITE, {"fact": "gosta de tabelas"}, Channel.TEXT, "safe", False),
         (IRREVERSIBLE, {"memory_id": "x"}, Channel.TEXT, "ask", True),  # forget: an action verb
         (SEND, {"to": "a"}, Channel.TEXT, "ask", True),  # an action verb in the name
-        (IRREVERSIBLE, {"memory_id": "x"}, Channel.VOICE, "block", False),  # no yes by voice
+        (IRREVERSIBLE, {"memory_id": "x"}, Channel.VOICE, "ask", True),  # asked by voice too
         (READ, {"query": "a"}, Channel.VOICE, "safe", False),
     ],
 )

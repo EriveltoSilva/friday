@@ -14,8 +14,10 @@ from fastapi.responses import JSONResponse
 
 from src import health as readiness
 from src.agents.routes import admin_router as persona_admin_router
+from src.agents.routes import files_router as my_files_router
 from src.agents.routes import limits_admin_router
 from src.auth.routes import router as auth_router
+from src.brief.routes import router as brief_router
 from src.chats.routes import router as chats_router
 from src.connections.routes import router as connections_router
 from src.core.config import SettingsDep, get_settings
@@ -51,9 +53,12 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(relay.heartbeat()),
     ]
     if settings.worker_enabled:  # background agents and scheduled jobs (src/jobs/queue.py)
+        from src.brief import schedule as brief_schedule
         from src.jobs import queue
 
         tasks.append(asyncio.create_task(queue.worker(settings)))
+        # the day's brief at the user's hour, and reminders (src/brief/schedule.py)
+        tasks.append(asyncio.create_task(brief_schedule.loop(settings)))
     yield
     for task in tasks:
         task.cancel()
@@ -96,11 +101,13 @@ for router in [
     projects_router,
     memories_router,
     settings_router,
+    brief_router,
     skills_router,
     skills_admin_router,
     users_admin_router,
     persona_admin_router,
     limits_admin_router,
+    my_files_router,
     voice_router,
     devices_router,
     connections_router,

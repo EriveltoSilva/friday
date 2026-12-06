@@ -108,13 +108,11 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
     await client.put("/admin/persona", headers=auth, json=persona)
     await client.post("/voice/web-token", headers=auth, json={})
     names = [d["name"] for d in seen["tools"][0]["function_declarations"]]
-    from src.agents.enums import Risk
     from src.agents.tools import TOOLS
 
-    voiced = [t.name for t in TOOLS.values() if t.voice and t.risk != Risk.IRREVERSIBLE]
-    assert names == ["end_conversation", *voiced]
-    assert names[1:4] == ["search_history", "remember", "use_skill"]
-    assert "forget" not in names and "write_file" not in names
+    # every tool of the text agent, the irreversible ones too (they ask by voice)
+    assert names == ["end_conversation", *TOOLS, "confirm_action"]
+    assert names[1:4] == ["search_history", "remember", "forget"]
     remember = seen["tools"][0]["function_declarations"][2]
     assert remember["parameters"]["type"] == "OBJECT"
     assert "Sê breve." in seen["system_instruction"]
@@ -127,8 +125,10 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
         json={"name": "remember", "args": {"fact": "Vai a Benguela amanhã"}, "chat_id": chat_id},
     )
     assert r.json() == {"result": {"saved": "Vai a Benguela amanhã"}}
-    r = await client.post("/voice/tools", headers=auth, json={"name": "forget", "args": {}})
-    assert "pede-o por texto" in r.json()["result"]["error"]
+    r = await client.post(
+        "/voice/tools", headers=auth, json={"name": "forget", "args": {"memory_id": "x"}}
+    )
+    assert r.json()["result"]["needs_confirmation"] is True  # asked, not run
     r = await client.post("/voice/tools", headers=auth, json={"name": "nada"})
     assert "error" in r.json()["result"]
 
@@ -141,7 +141,7 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
         calls = (await db.scalars(select(ToolCall).order_by(ToolCall.created_at))).all()
     assert [(c.tool_name, c.channel, c.status) for c in calls] == [
         ("remember", "voice", "done"),
-        ("forget", "voice", "refused"),
+        ("forget", "voice", "pending"),
         ("nada", "voice", "refused"),
     ]
 

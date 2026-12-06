@@ -15,13 +15,16 @@
  * backend puts it in the token); `onTurn` gets every finished turn, to save
  * it in the history. The turns are handed over one at a time, in order.
  * The tools the voice model asks for (other than ending the conversation)
- * run in the backend: POST /voice/tools. When the conversation fails, `failure`
+ * run in the backend: POST /voice/tools. An action that needs the user's yes waits
+ * (`pending`): the user answers aloud ("eu aprovo", "eu nego": what this page HEARD
+ * goes with confirm_action, never what the model says) or on the card (`answer`).
+ * When the conversation fails, `failure`
  * says why (key, quota, network, dropped, mic) for <VoiceFailureCard>.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, api, post, postForBytes, type UserSettings } from "@/lib/api";
+import { ApiError, api, post, postForBytes, type ShownFile, type UserSettings } from "@/lib/api";
 import type { Presence, PresenceState } from "@/lib/ring/voice";
 import { connectGemini, LiveVoice, type LiveStatus, type VoiceFailure } from "@/lib/voice/live";
 import { rememberError } from "@shared/errors.ts";
@@ -45,18 +48,30 @@ export interface Voice {
   toggle: () => void;
   /** Resolves once every turn so far has been handed to onTurn (and saved). */
   saving: () => Promise<void>;
+  /** An action waiting for the user's yes (Aprovo / Nego), or null. */
+  pending: PendingAction | null;
+  answer: (approve: boolean) => Promise<void>;
 }
+
+export interface PendingAction {
+  id: string;
+  what: string;
+}
+
+type ToolResult = { needs_confirmation?: boolean; confirm_id?: string; what?: string; error?: string; show?: ShownFile };
 
 interface Options {
   chatId?: string;
   onTurn?: (user: string, assistant: string) => Promise<void>;
   /** The call ended and every turn was saved: `startedAt` is when it began (for the memory pass). */
   onEnd?: (startedAt: string) => void;
+  /** open_file: a file of mine on the server to show on the page. */
+  onShow?: (file: ShownFile) => void;
   /** The classic voice asks the text agent through this (the page shows the answer as typed). */
   ask?: (text: string, onEvent: (e: ClassicEvent) => void) => Promise<void>;
 }
 
-export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
+export function useVoice({ chatId, onTurn, onEnd, ask, onShow }: Options = {}): Voice {
   const [status, setStatus] = useState<LiveStatus>("off");
   const [state, setState] = useState<PresenceState | null>(null);
   const [captions, setCaptions] = useState({ user: "", assistant: "" });
@@ -70,10 +85,12 @@ export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
   const options = useRef<Options>({});
   const queue = useRef<Promise<void>>(Promise.resolve());
   const startedAt = useRef<string | null>(null); // the call in progress began then
+  const heard = useRef(""); // what the user said last (our transcription, for confirmations)
+  const [pending, setPending] = useState<PendingAction | null>(null);
 
   useEffect(() => {
-    options.current = { chatId, onTurn, onEnd, ask };
-  }, [chatId, onTurn, onEnd, ask]);
+    options.current = { chatId, onTurn, onEnd, ask, onShow };
+  }, [chatId, onTurn, onEnd, ask, onShow]);
 
   useEffect(() => {
     const shown = {
@@ -81,7 +98,10 @@ export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
         presence.current = p;
         setState(p?.state ?? null); // React skips the render when it didn't change
       },
-      onCaption: (who: "user" | "assistant", text: string) => setCaptions((c) => ({ ...c, [who]: text })),
+      onCaption: (who: "user" | "assistant", text: string) => {
+        if (who === "user") heard.current = text;
+        setCaptions((c) => ({ ...c, [who]: text }));
+      },
       onStatus: (s: LiveStatus, detail?: string, failed?: VoiceFailure) => {
         setStatus(s);
         if (s === "connecting") {
@@ -95,6 +115,7 @@ export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
           startedAt.current = null;
           void queue.current.then(() => options.current.onEnd?.(began));
         }
+        if (s === "off") setPending(null); // it expires on the server too
         if (s === "off" && detail) setError(detail);
         if (s === "off" && failed) {
           setFailure(failed);
@@ -111,8 +132,13 @@ export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
       connect: connectGemini,
       // search_history, remember...: run by the backend, checked and recorded like the text's
       onTool: async (name, args, signal) => {
-        const body = JSON.stringify({ name, args, chat_id: options.current.chatId ?? null });
-        return (await api<{ result: unknown }>("/voice/tools", { method: "POST", body, signal })).result;
+        const said = name === "confirm_action" ? heard.current : "";
+        const body = JSON.stringify({ name, args, chat_id: options.current.chatId ?? null, heard: said });
+        const result = (await api<{ result: ToolResult }>("/voice/tools", { method: "POST", body, signal })).result;
+        if (result.show) options.current.onShow?.(result.show);
+        if (result.needs_confirmation && result.confirm_id) setPending({ id: result.confirm_id, what: result.what ?? "" });
+        else if (name === "confirm_action" && !result.error?.includes("pergunta outra vez")) setPending(null);
+        return result;
       },
       onTurn: (user, assistant) => {
         queue.current = queue.current.then(async () => {
@@ -172,5 +198,23 @@ export function useVoice({ chatId, onTurn, onEnd, ask }: Options = {}): Voice {
   }, []);
   const note = useCallback((text: string) => engine.current?.note(text), []);
 
-  return { status, state, captions, error, failure, dismiss, mode, note, presence, toggle, saving };
+  // Aprovo / Nego on the card: the click is the answer; the model hears how it went
+  const answer = useCallback(
+    async (approve: boolean) => {
+      if (!pending) return;
+      setPending(null);
+      const body = { approve, chat_id: options.current.chatId ?? null };
+      const said = approve ? "Aprovo" : "Nego";
+      try {
+        const { result } = await post<{ result: unknown }>(`/voice/confirm/${pending.id}`, body);
+        engine.current?.note(
+          `O utilizador carregou em «${said}» no ecrã para «${pending.what}». Resultado: ${JSON.stringify(result).slice(0, 800)}`,
+        );
+      } catch {
+        setError("Não consegui entregar a tua resposta.");
+      }
+    },
+    [pending],
+  );
+  return { status, state, captions, error, failure, dismiss, mode, note, presence, toggle, saving, pending, answer };
 }

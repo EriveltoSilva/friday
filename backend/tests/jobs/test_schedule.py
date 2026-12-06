@@ -127,7 +127,7 @@ async def test_too_many_jobs(s, client, monkeypatch):  # noqa: F811
 async def test_morning_brief(s, client, agent):  # noqa: F811
     auth = await signup(client)
     user_id = uuid.UUID((await client.get("/auth/me", headers=auth)).json()["id"])
-    await client.patch("/me/settings", headers=auth, json={"morning_brief": True})
+    await client.patch("/me/settings", headers=auth, json={"brief": {"on_first_chat": True}})
     chat_id = await start(client, auth)
     async with get_sessionmaker()() as db:
         db.add(Notification(user_id=user_id, title="O agente «X» terminou."))

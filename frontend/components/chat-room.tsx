@@ -25,6 +25,7 @@ import { AgentsPanel } from "@/components/agents-panel";
 import { Answer, ConfirmCard, ProgressCard, VoiceMark } from "@/components/answer";
 import { ArtifactCard, ArtifactPanel, isPage, pagesWritten, type WorkFile } from "@/components/artifact-panel";
 import { ChatFiles } from "@/components/chat-files";
+import { PagePreview } from "@/components/page-preview";
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
 import { Markdown } from "@/components/markdown";
@@ -32,6 +33,7 @@ import { Ring } from "@/components/ring";
 import { SkillProposalCard } from "@/components/skill-proposal";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
+import { VoiceConfirmCard } from "@/components/voice-confirm";
 import { VoiceFailureCard } from "@/components/voice-failure";
 import { rememberError } from "@shared/errors.ts";
 import type { ClassicEvent } from "@shared/voice/classic.ts";
@@ -49,6 +51,8 @@ import {
   post,
   type SkillProposal,
   streamAnswer,
+  type ShownFile,
+  shownUrl,
   type ToolUse,
   type VoiceSaved,
 } from "@/lib/api";
@@ -113,7 +117,15 @@ export function ChatRoom() {
     (started_at: string) => void post(`/chats/${id}/voice/end`, { started_at }).catch(() => {}),
     [id],
   );
-  const voice = useVoice({ chatId: id, onTurn: saveTurn, onEnd: endCall, ask: (text, onEvent) => askRef.current(text, onEvent) });
+  // open_file: a file of mine from any conversation, project or agent, shown here
+  const [opened, setOpened] = useState<ShownFile | null>(null);
+  const voice = useVoice({
+    chatId: id,
+    onTurn: saveTurn,
+    onEnd: endCall,
+    ask: (text, onEvent) => askRef.current(text, onEvent),
+    onShow: setOpened,
+  });
 
   // a procedure learned during a call: the voice mentions it at a calm moment
   const told = useRef(new Set<string>());
@@ -144,8 +156,10 @@ export function ChatRoom() {
         listen.current?.(e);
         if (e.type === "delta")
           setDraft((d) => d && { ...d, content: d.content + e.text, pulse: d.pulse + 1 });
-        else if (e.type === "tool")
+        else if (e.type === "tool") {
+          if (e.show) setOpened(e.show);
           setDraft((d) => d && { ...d, tools: [...d.tools, { name: e.name, status: e.status, label: e.label }] });
+        }
         else if (e.type === "confirm")
           setPending({ tool_call_id: e.call.id, name: e.call.name, label: e.call.label });
         else if (e.type === "switch") setDraft((d) => d && { ...d, notice: e.detail });
@@ -441,6 +455,7 @@ export function ChatRoom() {
           )}
           <ChatFiles chatId={id} files={chatFiles} onOpen={openArtifact} />
           <AgentsPanel chatId={id} version={messages?.length ?? 0} onChange={onAgent} />
+          <VoiceConfirmCard voice={voice} />
           <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
           <Composer
             voice={voice}
@@ -458,6 +473,9 @@ export function ChatRoom() {
       </div>
     </div>
     <ArtifactPanel chatId={id} path={artifact.path} open={artifact.open} version={filesVersion} onClose={closeArtifact} />
+    {opened && (
+      <PagePreview path={shownUrl(opened)} name={opened.name} plain={!opened.page} onClose={() => setOpened(null)} />
+    )}
     </div>
   );
 }

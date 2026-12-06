@@ -2,8 +2,8 @@
 
 /**
  * The settings of the BAIO's work: background agents (only when I ask, or also on its
- * own; the effort of each member of the crew), routines (the morning brief and the
- * scheduled jobs, made by asking the agent), the agent for complex tasks (Claude Code or
+ * own; the effort of each member of the crew), the day's brief (settings-brief.tsx),
+ * routines (the scheduled jobs, made by asking the agent), the agent for complex tasks (Claude Code or
  * Codex, when installed on the server) and connections to my apps (MCP, also
  * added by asking): see them, switch them off, delete them.
  */
@@ -12,6 +12,7 @@ import { Pause, Play, Trash2, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { KIND } from "@/components/agents-panel";
+import { BriefSettingsForm } from "@/components/settings-brief";
 import { EngineChoice } from "@/components/settings-engine";
 import { Section, Toggle } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
@@ -55,13 +56,15 @@ export function WorkSettings({
         <EngineChoice settings={settings} change={change} />
       </Section>
 
-      <Section title="Rotinas">
-        <Toggle
-          label="Resumo da manhã"
-          detail="Na primeira conversa do dia, o BAIO começa com as notícias dos agentes por ler e as tarefas de hoje."
-          checked={settings.morning_brief}
-          onChange={(morning_brief) => void change({ morning_brief })}
+      <Section title="O meu dia">
+        <BriefSettingsForm
+          key={[settings.brief.city, settings.brief.call_me, ...settings.brief.interests].join("|")}
+          settings={settings}
+          change={change}
         />
+      </Section>
+
+      <Section title="Rotinas">
         <ScheduledJobs />
       </Section>
 

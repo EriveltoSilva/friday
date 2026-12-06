@@ -17,7 +17,7 @@ from google import genai
 from google.genai import errors
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents import loop
+from src.agents import voice
 from src.agents.context import build_chat_context, conversation_so_far
 from src.agents.enums import Channel
 from src.agents.memory import relevant_facts
@@ -35,6 +35,7 @@ from src.projects.repositories import ProjectRepository
 from src.skills.repositories import SkillRepository
 from src.voice import local, prompts
 from src.voice.schemas import (
+    ConfirmVoiceToolRequest,
     LiveVoiceSummary,
     RunVoiceToolRequest,
     SpeakRequest,
@@ -107,15 +108,20 @@ class VoiceService:
         data = await SettingsRepository(self.db).data(user.id)
         return SettingsResponse.model_validate(data).voice_name
 
-    async def stage_token(self, user: User) -> VoiceTokenResponse:
-        """For the stage (desktop app): its tools to open and read files, show cards and
-        drive the keyboard, carried out by the stage."""
-        instruction = prompts.stage_instruction(self.settings)
-        tools = [{"function_declarations": STAGE_TOOLS}]
-        voice = await self.voice_of(user)
-        return await make_token(
-            self.settings, live_config(self.settings, instruction, tools, voice)
-        )
+    async def stage_token(self, user: User, chat_id: uuid.UUID | None = None) -> VoiceTokenResponse:
+        """For the stage (desktop app): the same context and tools as the web's voice and the
+        text agent, plus the stage's own (open and read the PC's files, cards, keyboard),
+        which the stage carries out. Where both have a tool of the same name, the stage's
+        wins (read_file reads the PC's file there)."""
+        shared, context = await self._shared(user, chat_id)
+        instruction = prompts.stage_instruction(self.settings, shared, context)
+        stage = {d["name"] for d in STAGE_TOOLS}
+        agent = [d for d in gemini_live_declarations() if d["name"] not in stage]
+        tools = [{"function_declarations": [*STAGE_TOOLS, *agent, voice.DECLARATION]}]
+        config = live_config(self.settings, instruction, tools, await self.voice_of(user))
+        token = await make_token(self.settings, config)
+        token.slow = [n for n in slow_tools() if n not in stage]
+        return token
 
     def voices(self) -> list[LiveVoiceSummary]:
         return [
@@ -123,10 +129,11 @@ class VoiceService:
             for name, style in LIVE_VOICES.items()
         ]
 
-    async def web_token(self, user: User, chat_id: uuid.UUID | None) -> VoiceTokenResponse:
-        """For the web app: no access to anyone's computer, so no stage tools. The same
-        context the text agent gets (persona rules, who is talking, the facts it knows,
-        the procedures, the project), plus how to speak and the conversation so far."""
+    async def _shared(self, user: User, chat_id: uuid.UUID | None) -> tuple[str, str]:
+        """What every voice gets, like the text agent: the persona rules, who is talking,
+        the facts it knows, the procedures, the project; and the conversation so far."""
+        if user.id is None:  # the stage tests' user, never saved: no database
+            return voice_persona(self.settings), ""
         context, question, project_instructions = "", "", ""
         if chat_id:
             chat = await self.chats.get_owned(chat_id, user.id)
@@ -139,7 +146,6 @@ class VoiceService:
                 project = await ProjectRepository(self.db).get_owned(chat.project_id, user.id)
                 project_instructions = project.instructions if project else ""
         persona = await PersonaRepository(self.db).active()
-        voice = await self.voice_of(user)
         facts = await relevant_facts(self.db, self.settings, user.id, question)
         skills = await SkillRepository(self.db).index(self.settings, user.id)
         await self.db.commit()
@@ -154,10 +160,16 @@ class VoiceService:
             facts=[f.content for f in facts],
             skills=skills,
         )
+        return shared, context
+
+    async def web_token(self, user: User, chat_id: uuid.UUID | None) -> VoiceTokenResponse:
+        """For the web app: no access to anyone's computer, so no stage tools; every tool
+        of the text agent, run here (POST /voice/tools)."""
+        shared, context = await self._shared(user, chat_id)
         instruction = prompts.web_instruction(shared, context)
-        declarations = [END_CONVERSATION, *gemini_live_declarations()]
+        declarations = [END_CONVERSATION, *gemini_live_declarations(), voice.DECLARATION]
         tools = [{"function_declarations": declarations}, {"google_search": {}}]
-        config = live_config(self.settings, instruction, tools, voice)
+        config = live_config(self.settings, instruction, tools, await self.voice_of(user))
         token = await make_token(self.settings, config)
         token.slow = slow_tools()
         return token
@@ -171,12 +183,23 @@ class VoiceService:
         """The classic voice: one sentence said by Piper, as a WAV."""
         return await local.speak(self.settings, body.text)
 
-    async def run_tool(self, user: User, body: RunVoiceToolRequest) -> VoiceToolResponse:
-        """A tool the voice model asked for in the web app: run and recorded here, like text."""
-        if body.chat_id and not await self.chats.get_owned(body.chat_id, user.id):
+    async def _ctx(self, user: User, chat_id: uuid.UUID | None) -> ToolContext:
+        if chat_id and not await self.chats.get_owned(chat_id, user.id):
             raise NotFoundException("conversa não encontrada")
-        ctx = ToolContext(self.settings, user.id, body.chat_id, Channel.VOICE)
-        return VoiceToolResponse(result=await loop.run_voice_tool(ctx, body.name, body.args))
+        return ToolContext(self.settings, user.id, chat_id, Channel.VOICE)
+
+    async def run_tool(self, user: User, body: RunVoiceToolRequest) -> VoiceToolResponse:
+        """A tool the voice model asked for (web or stage): run and recorded here, like
+        text; `heard` is what the client heard the user say (for confirm_action)."""
+        ctx = await self._ctx(user, body.chat_id)
+        return VoiceToolResponse(result=await voice.run(ctx, body.name, body.args, body.heard))
+
+    async def confirm(
+        self, user: User, call_id: uuid.UUID, body: ConfirmVoiceToolRequest
+    ) -> VoiceToolResponse:
+        """The user pressed Aprovo or Nego on the screen."""
+        ctx = await self._ctx(user, body.chat_id)
+        return VoiceToolResponse(result=await voice.answer(ctx, call_id, body.approve))
 
 
 def get_voice_service(db: DbSession, settings: SettingsDep) -> VoiceService:

@@ -84,7 +84,6 @@ TOOLS = [
         risk=Risk.WRITE,
         run=save_skill,
         label=lambda a: f"Guardar o procedimento {a.get('name', '')}",
-        voice=False,
     ),
     Tool(
         name="forget_skill",

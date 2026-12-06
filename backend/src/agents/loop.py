@@ -35,7 +35,7 @@ from contextlib import aclosing
 from dataclasses import replace
 
 from src.agents import compact, errors, policy, rates, runs, runtime
-from src.agents.enums import Channel, ToolCallStatus
+from src.agents.enums import ToolCallStatus
 from src.agents.filters import TurnFilter
 from src.agents.tools import TOOLS, Tool, ToolContext, plain, specs
 
@@ -164,7 +164,10 @@ def _done(
         seen["_aviso"] = warning
     state["steps"].append({"role": "tool", "id": call["id"], "name": name, "result": seen})
     state["tools"].append({"name": name, "status": status, "label": label})
-    return {"type": "tool", "name": name, "status": status, "label": label}
+    event = {"type": "tool", "name": name, "status": status, "label": label}
+    if isinstance(result.get("show"), dict):  # open_file: the client shows it
+        event["show"] = result["show"]
+    return event
 
 
 async def _refuse(
@@ -316,7 +319,7 @@ async def run_agent(
 ) -> AsyncIterator[dict]:
     settings = ctx.settings
     started = time.monotonic()
-    tools = [] if ctx.no_tools else specs(ctx.channel, ctx.allowed)
+    tools = [] if ctx.no_tools else specs(ctx.allowed)
     previous = ""  # the last turn's text: a turn that only repeats it is dropped
     while True:
         if await runs.cancelled(run_id):
@@ -376,33 +379,3 @@ async def run_agent(
         if state["pending"]:
             state["status"] = "waiting"
             return
-
-
-async def run_voice_tool(ctx: ToolContext, name: str, args: dict) -> dict:
-    """A tool the voice model asked for, run here so it is checked and recorded like text."""
-    tool = TOOLS.get(name)
-    label = tool.say(args) if tool and isinstance(args, dict) else ""
-    verdict = policy.decide(tool, args, Channel.VOICE, label)
-    too_fast = await rates.too_fast(ctx.settings, ctx.user_id, tool.name) if tool else None
-    if tool is None or not tool.voice or verdict.level != "safe":
-        reason = verdict.reason if verdict.level != "safe" else "não está disponível por voz"
-        result = {"error": f"a ferramenta {name} não pode correr aqui: {reason}"}
-        status, ms = ToolCallStatus.REFUSED, None
-    elif too_fast:
-        result = {"error": too_fast, "reason": "rate_limit"}
-        status, ms = ToolCallStatus.REFUSED, None
-    else:
-        result, status, ms = await _execute(tool, ctx, args)
-    await runs.record_call(
-        user_id=ctx.user_id,
-        chat_id=ctx.chat_id,
-        run_id=None,
-        channel=Channel.VOICE,
-        tool_name=name[:64],
-        risk=tool.risk if tool else "unknown",
-        arguments=args,
-        status=status,
-        result=result,
-        duration_ms=ms,
-    )
-    return result

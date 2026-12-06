@@ -20,6 +20,14 @@ class RunVoiceToolRequest(BaseModel):
     name: str = Field(max_length=64)
     args: dict = Field(default_factory=dict)
     chat_id: uuid.UUID | None = None
+    # what the client heard the user say last (its own transcription, never the model's):
+    # the answer to a confirmation (agents/voice.py)
+    heard: str = Field("", max_length=500)
+
+
+class ConfirmVoiceToolRequest(BaseModel):
+    approve: bool  # Aprovo / Nego, pressed on the screen
+    chat_id: uuid.UUID | None = None
 
 
 class VoiceToolResponse(BaseModel):

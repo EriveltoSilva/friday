@@ -114,42 +114,50 @@ forma curta.
 - **Saúde e sono:** opcional, nunca por omissão.
 
 **Como é feito:**
-- [ ] **Recolha por secções** (`src/brief/`, módulo novo):
+- [x] **Recolha por secções** (`src/brief/sources.py`):
   - cada fonte é uma função `collect(user, day) -> Section` com itens já factuais (título, hora, de quem, link,
     ação possível) e um formatador próprio;
   - uma fonte que falha não estraga o resumo: a secção diz "não consegui ler o X";
   - as fontes correm em paralelo, com limite de tempo.
-- [ ] **Escrita pelo modelo**, com regras:
+- [x] **Escrita pelo modelo**, com regras (`src/brief/compose.py`):
   - só fala do que está nos itens, nunca inventa uma secção vazia, e por ordem de importância;
   - duas formas: **falada** (60 a 90 s, sem listas nem links, cortada por frases) e **escrita** (cartões com
     ações);
-  - usa o tratamento que o utilizador escolheu ("Bom dia, Erivelto"), com moderação.
-- [ ] **Arquivo do dia** (`tbl_daily_briefs`):
+  - usa o tratamento que o utilizador escolheu ("Bom dia, Erivelto"), com moderação;
+  - **verificado, não confiado** (melhor do que o avaliador do OpenJarvis, que pede a outro modelo uma nota):
+    cada hora e número do texto tem de estar nos factos. Se não estiver, escreve de novo uma vez, dizendo o que
+    estava errado; se ainda falhar, ou o modelo falhar, o resumo é montado sem modelo, a partir dos mesmos
+    factos. Nunca fica vazio nem inventa.
+- [x] **Arquivo do dia** (`tbl_daily_briefs`):
   - um por utilizador e por dia, com as secções em JSON, o texto, o texto falado e quando foi feito;
   - pedir outra vez devolve o guardado, e "atualiza" faz de novo;
   - há histórico dos dias anteriores.
-- [ ] **Definições** do utilizador:
+- [x] **Definições** do utilizador (Definições → O meu dia; `brief` nas definições):
   - ligado ou desligado, hora e dias da semana, fuso;
   - secções e a ordem delas, a cidade do clima, os interesses para as notícias;
-  - falado ou só escrito. Substitui o `morning_brief` de hoje.
-- [ ] **Quando acontece:**
+  - falado ou só escrito; o tratamento; começar a primeira conversa do dia por ele. Substitui o `morning_brief`
+    (o valor guardado passa para `brief.on_first_chat`).
+- [x] **Quando acontece** (falta o desktop ao abrir/desbloquear o PC):
   - à hora marcada, como trabalho agendado: fica pronto e notifica;
   - quando o utilizador pede, **por voz ou por texto**: "BAIO, briefing", "Jarvis, briefing", "bom dia", "o que
     tenho hoje?", "resumo do dia", "o que há no meu email?". Funciona pela ferramenta
     `daily_brief(sections?, day?)`, com o nome que o utilizador deu ao assistente;
   - no desktop, ao abrir ou desbloquear o PC pela primeira vez no dia, se o utilizador quiser.
-- [ ] **Aprofundar um ponto**, por voz ou texto:
+- [x] **Aprofundar um ponto**, por voz ou texto (`brief_item`; as ações usam as ferramentas que já existem, com
+      confirmação):
   - cada item do resumo guarda a sua origem (o email, a reunião, a tarefa, o agente, com o id no conector);
   - quando o utilizador pergunta por um ponto ("fala-me da reunião das 10", "o que diz o email da Ana?", "porque
     falhou esse agente?"), o BAIO vai buscar o detalhe completo à origem (`brief_item(id)`: o email inteiro, quem
     vem à reunião e os documentos, o relatório do agente) e conversa sobre ele;
   - daí segue naturalmente para uma ação, sempre com confirmação: responder, aceitar, adiar, repetir o agente.
-- [ ] **Desktop com voz:**
+- [ ] **Desktop com voz** (em parte: o Live pede `daily_brief` e recebe a versão falada pronta; as aprovações
+      aparecem no círculo do palco. Falta o cartão no palco enquanto fala):
   - o Jarvis lê o resumo em voz, pelo Live ou pela voz local;
   - o utilizador interrompe, salta secções ("passa à frente") e pede detalhe ("fala-me desse email da Ana");
   - o cartão do resumo fica no palco enquanto fala;
   - também por palavra de ativação ("Olá BAIO, o meu dia").
-- [ ] **Web: página "O meu dia"** (`/hoje`):
+- [x] **Web: página "O meu dia"** (`/hoje`; o rascunho de resposta a um email e marcar uma tarefa chegam com a
+      O3):
   - as secções em cartões, cada item com a sua ação: abrir a reunião, rascunho de resposta ao email (com
     confirmação), marcar tarefa como feita, ver o agente que correu;
   - um botão "Ouvir o resumo";
@@ -160,21 +168,35 @@ forma curta.
   - "chegou um email importante da Ana";
   - "o agente terminou".
 
+- [x] **A voz com as mesmas ferramentas e canais que o texto** (web e desktop):
+  - todas as ferramentas do agente vão para o Gemini Live, também as que pedem confirmação. No desktop junta-se às
+    do palco (o palco corre as suas; as outras correm no servidor, verificadas e registadas como no texto);
+  - o desktop recebe o mesmo contexto do texto: as regras da persona, os factos, os procedimentos;
+  - **confirmação por voz** (`agents/voice.py`): a ação fica à espera e o modelo pergunta. O sim só vem do
+    utilizador: um clique (o círculo no palco, o cartão na web, com **Aprovo** e **Nego**) ou o que a app OUVIU
+    ele dizer, que vai com `confirm_action` num campo que o modelo não escreve. «Sim», «eu aprovo», «confirmo»
+    fazem; «não», «eu nego», «cancela» recusam; o que não for claro fica à espera. Expira em 5 minutos.
+  - **abrir um ficheiro de trabalhos passados** (`open_file(name)`): procura pelo nome em todas as áreas do
+    utilizador (conversas, projetos, agentes), o mais recente primeiro, e mostra-o: no palco (visor numa moldura
+    isolada), na web (voz e texto) com `GET /me/files`. Diz de onde veio («a conversa X») e o que mais encontrou.
+
 **Ferramentas que o resumo traz** (servem também sozinhas):
-- [ ] **`weather(city?, days?)`:** tempo atual, previsão e avisos, por Open-Meteo (sem chave, geocodificação
+- [x] **`weather(city?, days?)`:** tempo atual, previsão e avisos, por Open-Meteo (sem chave, geocodificação
       incluída). A cidade do utilizador vem das definições; no desktop, a localização do PC só com autorização.
-- [ ] **`my_activity`** e uma página **"Atividade"**: tudo o que está ou esteve a correr em nome do utilizador, no
+- [x] **`my_activity`** e **"Atividade"** (na página O meu dia, `GET /me/activity`): tudo o que está ou esteve a
+      correr em nome do utilizador, no
       mesmo sítio:
   - agentes em fundo, trabalhos agendados e as próximas execuções;
   - tarefas do agente de código, confirmações à espera, procedimentos por validar;
   - erros recentes.
-- [ ] **`remind_me(when, what)`:** lembretes simples, mais leves do que um trabalho agendado. Avisam no desktop, na
+- [x] **`remind_me(when, what)`** e `cancel_reminder`: lembretes simples, mais leves do que um trabalho agendado.
+      Avisam no desktop, na
       web e em voz.
 - [ ] Modelos prontos como procedimentos: **preparar reunião** (quem vem, o último email com eles, os documentos) e
       **triagem do email** (responder / delegar / arquivar).
 
 **Por fases:**
-1. **Primeiro com as fontes que já temos:** notificações, agentes, trabalhos agendados, clima, notícias (web).
+1. ✅ **Primeiro com as fontes que já temos:** notificações, agentes, trabalhos agendados, clima, notícias (web).
 2. **Depois:** agenda, email e tarefas, com os conectores da O3.
 3. **Por fim:** mensagens e saúde, com a O4.
 

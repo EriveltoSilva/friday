@@ -123,3 +123,15 @@ class ToolLimitService:
 
 def get_tool_limit_service(db: DbSession, settings: SettingsDep) -> ToolLimitService:
     return ToolLimitService(db, settings)
+
+
+def workspace_file(settings: Settings, user: User, area: str, path: str):
+    """One of the user's files in any area (open_file shows it): the path to serve."""
+    from src.agents import workspace
+
+    if not workspace.AREA.match(area):
+        raise BadRequestException("área inválida")
+    try:
+        return workspace.file_path(workspace.area_dir(settings, user.id, area), path)
+    except workspace.WorkspaceError as e:
+        raise NotFoundException(str(e)) from e

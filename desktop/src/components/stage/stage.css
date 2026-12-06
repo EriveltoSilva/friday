@@ -890,3 +890,136 @@
 .agents-dock .file { display: block; border: none; padding: 2px 0; text-align: left; }
 .agents-dock .error { color: #f99; margin: 0 0 4px; }
 @keyframes agent-pulse { 50% { opacity: 0.3; } }
+
+/* ---------------------------------------------------------------- approval (an action asked by voice) */
+
+.stage-approval {
+  position: absolute;
+  inset: 0;
+  z-index: 998;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.approval-orb {
+  pointer-events: auto;
+  width: min(380px, 70vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px;
+  text-align: center;
+  color: #e6fffa;
+  background: radial-gradient(circle at 50% 40%, rgba(8, 48, 44, 0.92), rgba(4, 22, 20, 0.88) 70%);
+  border: 2px solid rgba(143, 240, 228, 0.7);
+  box-shadow: 0 0 60px rgba(143, 240, 228, 0.35);
+  animation: approval-breathe 2.4s ease-in-out infinite;
+  font: 18px/1.4 -apple-system, system-ui, sans-serif;
+}
+.approval-orb p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.approval-orb small {
+  color: #8ff0e4;
+  font: 12px "SF Mono", Menlo, ui-monospace, monospace;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.approval-orb small.muted {
+  color: #a8d8cf;
+  letter-spacing: 0;
+  text-transform: none;
+  font-family: -apple-system, system-ui, sans-serif;
+}
+.approval-buttons {
+  display: flex;
+  gap: 12px;
+}
+.approval-buttons button {
+  min-width: 108px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font: 600 16px -apple-system, system-ui, sans-serif;
+  cursor: pointer;
+}
+.approval-buttons .approve {
+  background: #8ff0e4;
+  color: #04201d;
+  border: none;
+}
+.approval-buttons .deny {
+  background: transparent;
+  color: #e6fffa;
+  border: 1px solid rgba(230, 255, 250, 0.6);
+}
+@keyframes approval-breathe {
+  50% {
+    box-shadow: 0 0 90px rgba(143, 240, 228, 0.55);
+  }
+}
+
+/* ---------------------------------------------------------------- a file on the server (open_file) */
+
+.stage-viewer {
+  position: absolute;
+  inset: 6vh 8vw 18vh;
+  z-index: 997;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(143, 240, 228, 0.5);
+  background: rgba(4, 22, 20, 0.94);
+  box-shadow: 0 0 50px rgba(0, 0, 0, 0.5);
+}
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  color: #e6fffa;
+  font: 15px -apple-system, system-ui, sans-serif;
+  border-bottom: 1px solid rgba(143, 240, 228, 0.25);
+}
+.viewer-bar small {
+  color: #a8d8cf;
+  font-size: 12px;
+}
+.viewer-bar button {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: #e6fffa;
+  font-size: 16px;
+  cursor: pointer;
+}
+.stage-viewer iframe {
+  flex: 1;
+  width: 100%;
+  border: none;
+  background: #fff;
+}
+.stage-viewer pre {
+  flex: 1;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  color: #e6fffa;
+  font: 13px/1.5 "SF Mono", Menlo, ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.viewer-note {
+  padding: 16px;
+  color: #a8d8cf;
+}
+.viewer-note.error {
+  color: #ff9b9b;
+}

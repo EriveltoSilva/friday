@@ -27,7 +27,6 @@ TOOLS = [
         },
         risk=Risk.READ,
         run=plan_steps,
-        voice=False,
         label=lambda a: (
             "Plano: " + " → ".join(str(s)[:40] for s in (a.get("steps") or [])[:MAX_STEPS])
         ),
