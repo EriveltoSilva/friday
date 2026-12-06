@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.agents.routes import admin_router as persona_admin_router
+from src.agents.routes import limits_admin_router
 from src.auth.routes import router as auth_router
 from src.chats.routes import router as chats_router
 from src.connections.routes import router as connections_router
@@ -97,6 +98,7 @@ for router in [
     skills_admin_router,
     users_admin_router,
     persona_admin_router,
+    limits_admin_router,
     voice_router,
     devices_router,
     connections_router,

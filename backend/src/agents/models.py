@@ -81,6 +81,24 @@ class ToolCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     confirmed_at: Mapped[dt.datetime | None] = mapped_column()
     duration_ms: Mapped[int | None] = mapped_column()
 
+    # how often a user ran a tool lately (agents/rates.py)
+    __table_args__ = (Index("ix_tbl_tool_calls_rate", "user_id", "tool_name", "created_at"),)
+
+
+class ToolLimit(TimestampMixin, Base):
+    """A user's own limit for a tool, per minute and per hour (0: no limit), set by the
+    administrator; "*" is their limit for the tools without one. Only what was changed is
+    here: the rest comes from the settings (agents/rates.py)."""
+
+    __tablename__ = "tbl_tool_limits"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tbl_users.id", ondelete="CASCADE"), primary_key=True
+    )
+    tool_name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    per_minute: Mapped[int] = mapped_column()
+    per_hour: Mapped[int] = mapped_column()
+
 
 class ProviderLimit(TimestampMixin, Base):
     """A provider ("gemini") or one model ("gemini:gemini-3.8-flash") that can't be used

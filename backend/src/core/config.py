@@ -76,6 +76,19 @@ class Settings(BaseSettings):
     agent_max_tokens: int = 200_000
     agent_stall_seconds: float = 120  # no piece from the model for this long: stop the answer
     agent_fallbacks: int = 2  # other models to try when one fails (quota, credit, down...)
+    # How often each user may run a tool (agents/rates.py): the defaults for everyone; the
+    # administrator changes them for one user on the admin page (kept in the database).
+    # 0: no limit. BAIO_TOOL_RATES='{"web_fetch": [20, 300]}' (per minute, per hour).
+    tool_rate_per_minute: int = 30
+    tool_rate_per_hour: int = 600
+    tool_rates: dict[str, tuple[int, int]] = {
+        "web_fetch": (20, 300),
+        "web_search": (20, 300),
+        "run_command": (10, 120),
+        "run_builder": (3, 20),
+        "send_agent": (5, 60),
+        "use_connection": (20, 300),
+    }
     chat_context_chars: int = 60_000  # recent messages sent with each question
     chat_fold_after: int = 40  # more unsummarised messages than this: fold the old ones
     chat_keep_recent: int = 20  # ...keeping this many as they are

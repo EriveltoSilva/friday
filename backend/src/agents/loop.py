@@ -14,7 +14,8 @@ Events (what the chat streams to the browser):
 Before a tool runs it gets a verdict (agents/policy.py): safe, ask (the confirmation
 card) or block (the model gets the reason). A guard stops loops: the same call that saw
 nothing change LOOP_LIMIT times in a row is refused, and a tool that failed FAIL_LIMIT
-times in a run is not tried again. What the model writes goes through filters.TurnFilter
+times in a run is not tried again. Each user may run a tool only so often (agents/rates.py,
+set by the administrator). What the model writes goes through filters.TurnFilter
 (reasoning and tool echoes leaking into the text, a turn that repeats the last), and a
 model that sends nothing for settings.agent_stall_seconds is stopped (E19).
 
@@ -31,7 +32,7 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import replace
 
-from src.agents import errors, policy, runs, runtime
+from src.agents import errors, policy, rates, runs, runtime
 from src.agents.enums import Channel, ToolCallStatus
 from src.agents.filters import TurnFilter
 from src.agents.tools import TOOLS, Tool, ToolContext, plain, specs
@@ -73,7 +74,7 @@ def _key(name: str, args: dict) -> str:
 
 def _signal(result: dict) -> str:
     raw = json.dumps(result, sort_keys=True, ensure_ascii=False, default=str)
-    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+    return hashlib.sha1(raw.encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 def _guard_refuses(state: dict, name: str, args: dict) -> str | None:
@@ -150,6 +151,9 @@ async def _handle_calls(
         assert tool is not None
         if refused := _guard_refuses(state, tool.name, args):
             yield await _refuse(ctx, run_id, state, call, tool, refused, "loop_guard")
+            continue
+        if refused := await rates.too_fast(ctx.settings, ctx.user_id, tool.name):
+            yield await _refuse(ctx, run_id, state, call, tool, refused, "rate_limit")
             continue
         if verdict.level == "ask":
             if tool.prepare:  # the label in plain words: no paths, no long text it would write
@@ -325,9 +329,13 @@ async def run_voice_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     tool = TOOLS.get(name)
     label = tool.say(args) if tool and isinstance(args, dict) else ""
     verdict = policy.decide(tool, args, Channel.VOICE, label)
+    too_fast = await rates.too_fast(ctx.settings, ctx.user_id, tool.name) if tool else None
     if tool is None or not tool.voice or verdict.level != "safe":
         reason = verdict.reason if verdict.level != "safe" else "não está disponível por voz"
         result = {"error": f"a ferramenta {name} não pode correr aqui: {reason}"}
+        status, ms = ToolCallStatus.REFUSED, None
+    elif too_fast:
+        result = {"error": too_fast, "reason": "rate_limit"}
         status, ms = ToolCallStatus.REFUSED, None
     else:
         result, status, ms = await _execute(tool, ctx, args)

@@ -3,7 +3,7 @@
 A new model is not seen by `alembic revision --autogenerate` until it is imported here.
 """
 
-from src.agents.models import AgentRun, Persona, ProviderLimit, ToolCall
+from src.agents.models import AgentRun, Persona, ProviderLimit, ToolCall, ToolLimit
 from src.chats.models import Chat, Message
 from src.connections.models import McpConnection
 from src.devices.models import Device, DeviceMessage, DevicePairing
@@ -33,6 +33,7 @@ __all__ = [
     "SkillUsage",
     "SkillVersion",
     "ToolCall",
+    "ToolLimit",
     "User",
     "UserMemory",
     "UserSettings",

@@ -360,3 +360,17 @@ export interface LiveVoice {
   style: string;
   jarvis: boolean; // the voice Eric's Jarvis talks with
 }
+
+/** How often a user may run a tool (GET /admin/users/{id}/tool-limits); 0: no limit. */
+export interface ToolLimit {
+  name: string; // a tool, or "*": every tool without a limit of its own
+  per_minute: number;
+  per_hour: number;
+  source: "user" | "settings"; // this user's own (the admin's), or the defaults (.env)
+  shared: boolean; // it follows the limit for every tool
+}
+
+export interface ToolLimits {
+  every: ToolLimit;
+  tools: ToolLimit[];
+}

@@ -2,6 +2,9 @@
 PUT  /admin/persona {content, rules}     a new version, active at once
 POST /admin/persona/{id}/activate        make an earlier version active again
 POST /admin/persona/built-in/activate    back to the built-in persona
+GET    /admin/users/{id}/tool-limits                 how often that user may run each tool
+PUT    /admin/users/{id}/tool-limits {every, tools}  their own limits (0: no limit)
+DELETE /admin/users/{id}/tool-limits                 back to the defaults (the settings)
 (administrators only)
 """
 
@@ -10,8 +13,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from src.agents.schemas import PersonaResponse, UpdatePersonaRequest
-from src.agents.services import PersonaService, get_persona_service
+from src.agents.schemas import (
+    PersonaResponse,
+    ToolLimitsResponse,
+    UpdatePersonaRequest,
+    UpdateToolLimitsRequest,
+)
+from src.agents.services import (
+    PersonaService,
+    ToolLimitService,
+    get_persona_service,
+    get_tool_limit_service,
+)
 from src.core.security import AdminUser
 
 admin_router = APIRouter(prefix="/admin/persona", tags=["admin"])
@@ -38,3 +51,28 @@ async def use_built_in(admin: AdminUser, service: Service) -> PersonaResponse:
 @admin_router.post("/{persona_id}/activate")
 async def activate(persona_id: uuid.UUID, admin: AdminUser, service: Service) -> PersonaResponse:
     return await service.activate(persona_id)
+
+
+limits_admin_router = APIRouter(prefix="/admin/users/{user_id}/tool-limits", tags=["admin"])
+Limits = Annotated[ToolLimitService, Depends(get_tool_limit_service)]
+
+
+@limits_admin_router.get("")
+async def get_tool_limits(
+    user_id: uuid.UUID, admin: AdminUser, service: Limits
+) -> ToolLimitsResponse:
+    return await service.get(user_id)
+
+
+@limits_admin_router.put("")
+async def update_tool_limits(
+    user_id: uuid.UUID, body: UpdateToolLimitsRequest, admin: AdminUser, service: Limits
+) -> ToolLimitsResponse:
+    return await service.update(user_id, body)
+
+
+@limits_admin_router.delete("")
+async def reset_tool_limits(
+    user_id: uuid.UUID, admin: AdminUser, service: Limits
+) -> ToolLimitsResponse:
+    return await service.reset(user_id)

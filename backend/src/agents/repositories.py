@@ -1,10 +1,10 @@
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.enums import RunStatus, ToolCallStatus
-from src.agents.models import AgentRun, Persona, ToolCall
+from src.agents.models import AgentRun, Persona, ToolCall, ToolLimit
 
 
 class PersonaRepository:
@@ -64,3 +64,16 @@ class ToolCallRepository:
 
     def add(self, call: ToolCall) -> None:
         self.db.add(call)
+
+
+class ToolLimitRepository:
+    def __init__(self, db: AsyncSession):
+        self.db = db
+
+    async def of(self, user_id: uuid.UUID) -> list[ToolLimit]:
+        query = select(ToolLimit).where(ToolLimit.user_id == user_id)
+        return list((await self.db.scalars(query)).all())
+
+    async def replace(self, user_id: uuid.UUID, rows: list[ToolLimit]) -> None:
+        await self.db.execute(delete(ToolLimit).where(ToolLimit.user_id == user_id))
+        self.db.add_all(rows)

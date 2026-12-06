@@ -2,12 +2,13 @@
 
 /**
  * Administration (administrators only; the backend checks it too):
- * the users (role, active) and the persona with the organisation's rules,
+ * the users (role, active, how often each may run each tool) and the persona with the organisation's rules,
  * versioned: every save is a new version, and any version can be made active.
  */
 
 import { useEffect, useState } from "react";
 
+import { AdminLimits } from "@/components/admin-limits";
 import { AdminSkills } from "@/components/admin-skills";
 import { useApp } from "@/components/app-shell";
 import { field, PageFrame } from "@/components/page-frame";
@@ -56,6 +57,7 @@ export function AdminPage() {
 function Users({ me }: { me: string }) {
   const [users, setUsers] = useState<UserSummary[] | null>(null);
   const [error, setError] = useState("");
+  const [limitsOf, setLimitsOf] = useState<UserSummary | null>(null);
 
   useEffect(() => {
     api<UserSummary[]>("/admin/users").then(setUsers, (e) => setError(String(e.message ?? e)));
@@ -81,6 +83,7 @@ function Users({ me }: { me: string }) {
               <th className="px-4 py-2 font-normal">Utilizador</th>
               <th className="px-4 py-2 font-normal">Papel</th>
               <th className="px-4 py-2 font-normal">Ativo</th>
+              <th className="px-4 py-2 font-normal">Limites</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -112,11 +115,23 @@ function Users({ me }: { me: string }) {
                     onChange={(e) => void change(u, { is_active: e.target.checked })}
                   />
                 </td>
+                <td className="px-4 py-2.5">
+                  <button
+                    onClick={() => setLimitsOf(limitsOf?.id === u.id ? null : u)}
+                    className={cn(
+                      "text-sm underline-offset-2 hover:underline",
+                      limitsOf?.id === u.id ? "text-brand" : "text-muted-foreground",
+                    )}
+                  >
+                    Ferramentas
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {limitsOf && <AdminLimits key={limitsOf.id} user={limitsOf} onClose={() => setLimitsOf(null)} />}
     </>
   );
 }
