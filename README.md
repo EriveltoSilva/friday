@@ -39,3 +39,7 @@ emitido pela API.
 
 Por omissão a API corre em `http://127.0.0.1:8000` e as duas apps encaminham para lá
 (`BACKEND_URL` para mudar).
+
+
+## References
+[EricTech Jarvis](https://github.com/EricTechPro/jarvis)

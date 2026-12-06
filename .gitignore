@@ -3,3 +3,5 @@ backtalk/
 barehands/
 ai-visualizer/
 .next/
+desktop/public/mediapipe/
+desktop/public/mediapipe/*
