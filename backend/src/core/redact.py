@@ -8,13 +8,25 @@ details" or sent to a side model (memory, skills).
 import re
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    # a private key, whole (or cut off): first, before its lines look like anything else
+    (
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)",
+            re.DOTALL,
+        ),
+        "[chave privada]",
+    ),
+    # a password inside an address: postgres://u:pass@h, redis://:pass@h, https://u:pass@h
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]*:)[^\s@/]+@"), r"\1[...]@"),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[chave]"),  # AWS access key ids
+    (re.compile(r"\b(?:github_pat_|glpat-)[\w-]{16,}"), "[chave]"),  # GitHub, GitLab tokens
     (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"), "[jwt]"),
     (re.compile(r"(?i)\bbearer\s+[\w.~+/=-]{8,}"), "Bearer [token]"),
     (re.compile(r"\b(?:sk|pk|rk|AIza|ghp|gho|xox[abpr])[-_]?[\w-]{16,}"), "[chave]"),
     (re.compile(r"(?i)([?&](?:token|key|api_key|access_token|signature|sig)=)[^&\s]+"), r"\1[...]"),
     (
         re.compile(
-            r'(?i)("?(?:password|passwd|secret|api_key|apikey|token|authorization)"?\s*[:=]\s*)"?[^",\s}&]+"?'
+            r'(?i)("?[\w-]*(?:password|passwd|secret|api_key|apikey|token|authorization|private_key|access_key)[\w-]*"?\s*[:=]\s*)"?[^",\s}&]+"?'
         ),
         r"\1[...]",
     ),
