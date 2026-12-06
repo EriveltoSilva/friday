@@ -2,30 +2,25 @@
 
 /**
  * The files the agent wrote in this conversation's work folder (a project's
- * conversations share theirs): download any; a web page also opens in the safe preview.
+ * conversations share theirs): download any; a web page also opens in the panel at the
+ * right (artifact-panel.tsx).
  */
 
-import { Download, Eye, FileText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AppWindow, Download, FileText } from "lucide-react";
 
-import { isPage, PagePreview } from "@/components/page-preview";
-import { api, download } from "@/lib/api";
+import { fileName, isPage, type WorkFile } from "@/components/artifact-panel";
+import { download } from "@/lib/api";
 
-interface WorkFile {
-  path: string;
-  bytes: number;
-}
-
-export function ChatFiles({ chatId, version }: { chatId: string; version: number }) {
-  const [files, setFiles] = useState<WorkFile[]>([]);
-  const [shown, setShown] = useState<string | null>(null);
-
-  useEffect(() => {
-    api<WorkFile[]>(`/chats/${chatId}/files`).then(setFiles, () => setFiles([]));
-  }, [chatId, version]);
-
+export function ChatFiles({
+  chatId,
+  files,
+  onOpen,
+}: {
+  chatId: string;
+  files: WorkFile[];
+  onOpen: (path: string) => void;
+}) {
   if (!files.length) return null;
-  const name = (p: string) => p.split("/").pop() || p;
   return (
     <div className="mb-3 flex flex-wrap gap-1.5">
       {files.slice(0, 12).map((f) => (
@@ -33,12 +28,12 @@ export function ChatFiles({ chatId, version }: { chatId: string; version: number
           <FileText className="size-3 shrink-0 text-muted-foreground" />
           <span className="max-w-48 truncate">{f.path}</span>
           {isPage(f.path) && (
-            <button onClick={() => setShown(f.path)} title="Ver a página" className="rounded-full p-1 hover:bg-accent">
-              <Eye className="size-3" />
+            <button onClick={() => onOpen(f.path)} title="Abrir ao lado" className="rounded-full p-1 hover:bg-accent">
+              <AppWindow className="size-3" />
             </button>
           )}
           <button
-            onClick={() => void download(`/chats/${chatId}/files/${f.path}`, name(f.path))}
+            onClick={() => void download(`/chats/${chatId}/files/${f.path}`, fileName(f.path))}
             title="Descarregar"
             className="rounded-full p-1 hover:bg-accent"
           >
@@ -46,9 +41,6 @@ export function ChatFiles({ chatId, version }: { chatId: string; version: number
           </button>
         </span>
       ))}
-      {shown && (
-        <PagePreview path={`/chats/${chatId}/files/${shown}`} name={name(shown)} onClose={() => setShown(null)} />
-      )}
     </div>
   );
 }

@@ -36,10 +36,9 @@ export function EngineChoice({
   }, []);
   if (!found) return null;
   const at = (id: string) =>
-    [
-      found.pc.engines.includes(id) && "no teu PC",
-      found.server.includes(id) && "no servidor",
-    ].filter(Boolean) as string[];
+    [found.pc.engines.includes(id) && "no teu PC", found.server.includes(id) && "no servidor"].filter(
+      Boolean,
+    ) as string[];
   const any = found.pc.engines.length > 0 || found.server.length > 0;
   const which = [
     {
@@ -92,28 +91,20 @@ export function EngineChoice({
   ];
   const off = settings.engine === "none";
   const wrong = [which, where].some(
-    (list) =>
-      list.find(
-        (o) => o.id === settings[list === which ? "engine" : "engine_where"],
-      )?.ok === false,
+    (list) => list.find((o) => o.id === settings[list === which ? "engine" : "engine_where"])?.ok === false,
   );
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Para programas e projetos maiores, o construtor pode entregar o trabalho
-        a um agente de código. No teu PC, usa a tua conta do Claude Code ou do
-        Codex e trabalha numa pasta autorizada; no servidor, trabalha isolado na
-        pasta do agente. Pede sempre o teu sim antes de correr.
+        Para programas e projetos maiores, o construtor pode entregar o trabalho a um agente de código. No teu PC, usa a
+        tua conta do Claude Code ou do Codex e trabalha numa pasta autorizada; no servidor, trabalha isolado na pasta do
+        agente. Pede sempre o teu sim antes de correr.
       </p>
       {!any && (
-        <p
-          role="alert"
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
-        >
-          Não há nenhum agente de código disponível: nem no teu PC (instala o
-          Claude Code ou o Codex e abre a app do BAIO) nem no servidor
-          {found.server_enabled ? "" : " (o administrador desativou-o)"}. O BAIO
-          faz o trabalho sozinho.
+        <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+          Não há nenhum agente de código disponível: nem no teu PC (instala o Claude Code ou o Codex e abre a app do
+          BAIO) nem no servidor
+          {found.server_enabled ? "" : " (o administrador desativou-o)"}. O BAIO faz o trabalho sozinho.
         </p>
       )}
       {any && wrong && !off && (
@@ -126,9 +117,7 @@ export function EngineChoice({
         name="engine"
         options={which}
         value={settings.engine}
-        onChange={(engine) =>
-          void change({ engine: engine as UserSettings["engine"] })
-        }
+        onChange={(engine) => void change({ engine: engine as UserSettings["engine"] })}
       />
       {!off && (
         <Choices
@@ -136,9 +125,7 @@ export function EngineChoice({
           name="engine_where"
           options={where}
           value={settings.engine_where}
-          onChange={(w) =>
-            void change({ engine_where: w as UserSettings["engine_where"] })
-          }
+          onChange={(w) => void change({ engine_where: w as UserSettings["engine_where"] })}
         />
       )}
     </div>
@@ -179,9 +166,7 @@ function Choices({
             onChange={() => onChange(o.id)}
           />
           <span className="flex-1">{o.name}</span>
-          <span className="text-right text-xs text-muted-foreground">
-            {o.detail}
-          </span>
+          <span className="text-right text-xs text-muted-foreground">{o.detail}</span>
         </label>
       ))}
     </div>

@@ -16,31 +16,11 @@ import { EngineChoice } from "@/components/settings-engine";
 import { Section, Toggle } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm";
-import {
-  ApiError,
-  api,
-  type Model,
-  patch,
-  post,
-  remove,
-  type ScheduledJob,
-  type UserSettings,
-} from "@/lib/api";
+import { ApiError, api, type Model, patch, post, remove, type ScheduledJob, type UserSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const MEMBERS = [
-  "scout",
-  "builder",
-  "writer",
-  "reviewer",
-  "tidier",
-  "operator",
-];
-const EFFORT: Record<string, string> = {
-  low: "rápido",
-  medium: "normal",
-  high: "a fundo",
-};
+const MEMBERS = ["scout", "builder", "writer", "reviewer", "tidier", "operator"];
+const EFFORT: Record<string, string> = { low: "rápido", medium: "normal", high: "a fundo" };
 
 interface Connection {
   id: string;
@@ -109,10 +89,7 @@ function CrewChoices({
   useEffect(() => {
     crew.current = settings.crew;
   }, [settings.crew]);
-  const choose = (
-    kind: string,
-    choice: Partial<UserSettings["crew"][string]>,
-  ) => {
+  const choose = (kind: string, choice: Partial<UserSettings["crew"][string]>) => {
     const was = crew.current[kind] ?? { model: null, effort: null };
     crew.current = { ...crew.current, [kind]: { ...was, ...choice } };
     void change({ crew: crew.current });
@@ -121,10 +98,7 @@ function CrewChoices({
   return (
     <div className="mt-4 grid gap-2">
       {MEMBERS.map((kind) => (
-        <div
-          key={kind}
-          className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-        >
+        <div key={kind} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
           <span className="flex-1">{KIND[kind]}</span>
           <select
             aria-label={`Modelo do ${KIND[kind]}`}
@@ -145,12 +119,7 @@ function CrewChoices({
             aria-label={`Esforço do ${KIND[kind]}`}
             className={select}
             value={settings.crew[kind]?.effort ?? ""}
-            onChange={(e) =>
-              choose(kind, {
-                effort: (e.target.value ||
-                  null) as UserSettings["crew"][string]["effort"],
-              })
-            }
+            onChange={(e) => choose(kind, { effort: (e.target.value || null) as UserSettings["crew"][string]["effort"] })}
           >
             <option value="">esforço habitual</option>
             {Object.entries(EFFORT).map(([id, label]) => (
@@ -168,11 +137,7 @@ function CrewChoices({
 function ScheduledJobs() {
   const [jobs, setJobs] = useState<ScheduledJob[] | null>(null);
   const [error, setError] = useState("");
-  const load = useCallback(
-    () =>
-      api<ScheduledJob[]>("/scheduled-jobs").then(setJobs, () => setJobs([])),
-    [],
-  );
+  const load = useCallback(() => api<ScheduledJob[]>("/scheduled-jobs").then(setJobs, () => setJobs([])), []);
   useEffect(() => {
     void load();
   }, [load]);
@@ -193,69 +158,35 @@ function ScheduledJobs() {
       {error && <p className="text-xs text-destructive">{error}</p>}
       {!jobs.length && (
         <p className="text-xs text-muted-foreground">
-          Sem tarefas agendadas. Pede ao BAIO, por exemplo: «todos os dias úteis
-          às 8, resume as notícias do setor».
+          Sem tarefas agendadas. Pede ao BAIO, por exemplo: «todos os dias úteis às 8, resume as notícias do setor».
         </p>
       )}
       {jobs.map((j) => (
-        <div
-          key={j.id}
-          className="flex items-start gap-3 rounded-lg border px-3 py-2 text-sm"
-        >
+        <div key={j.id} className="flex items-start gap-3 rounded-lg border px-3 py-2 text-sm">
           <div className="min-w-0 flex-1">
-            <div
-              className={cn("font-medium", j.paused && "text-muted-foreground")}
-            >
-              {j.title}
-            </div>
+            <div className={cn("font-medium", j.paused && "text-muted-foreground")}>{j.title}</div>
             <div className="text-xs text-muted-foreground">
               {j.when}
-              {j.paused
-                ? " · em pausa"
-                : j.next_run_at
-                  ? ` · próxima: ${new Date(j.next_run_at).toLocaleString("pt-PT")}`
-                  : ""}
+              {j.paused ? " · em pausa" : j.next_run_at ? ` · próxima: ${new Date(j.next_run_at).toLocaleString("pt-PT")}` : ""}
             </div>
             {j.last_status && (
-              <div
-                className={cn(
-                  "text-xs",
-                  j.last_error ? "text-destructive" : "text-muted-foreground",
-                )}
-              >
+              <div className={cn("text-xs", j.last_error ? "text-destructive" : "text-muted-foreground")}>
                 Última: {j.last_error ?? j.last_status}
               </div>
             )}
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Correr já"
-            onClick={() =>
-              void act(() => post(`/scheduled-jobs/${j.id}/run`, {}))
-            }
-          >
+          <Button size="sm" variant="ghost" title="Correr já" onClick={() => void act(() => post(`/scheduled-jobs/${j.id}/run`, {}))}>
             <Zap className="size-3.5" />
           </Button>
           <Button
             size="sm"
             variant="ghost"
             title={j.paused ? "Retomar" : "Pausar"}
-            onClick={() =>
-              void act(() =>
-                patch(`/scheduled-jobs/${j.id}`, { paused: !j.paused }),
-              )
-            }
+            onClick={() => void act(() => patch(`/scheduled-jobs/${j.id}`, { paused: !j.paused }))}
           >
-            {j.paused ? (
-              <Play className="size-3.5" />
-            ) : (
-              <Pause className="size-3.5" />
-            )}
+            {j.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
           </Button>
-          <DeleteButton
-            onConfirm={() => void act(() => remove(`/scheduled-jobs/${j.id}`))}
-          />
+          <DeleteButton onConfirm={() => void act(() => remove(`/scheduled-jobs/${j.id}`))} />
         </div>
       ))}
     </div>
@@ -264,10 +195,7 @@ function ScheduledJobs() {
 
 function Connections() {
   const [items, setItems] = useState<Connection[] | null>(null);
-  const load = useCallback(
-    () => api<Connection[]>("/connections").then(setItems, () => setItems([])),
-    [],
-  );
+  const load = useCallback(() => api<Connection[]>("/connections").then(setItems, () => setItems([])), []);
   useEffect(() => {
     void load();
   }, [load]);
@@ -275,38 +203,28 @@ function Connections() {
   if (!items.length)
     return (
       <p className="text-xs text-muted-foreground">
-        Sem ligações. Pede ao BAIO para ligar uma app tua pelo seu servidor MCP
-        (Linear, Notion, GitHub…); ler é livre, agir pede sempre o teu sim.
+        Sem ligações. Pede ao BAIO para ligar uma app tua pelo seu servidor MCP (Linear, Notion, GitHub…); ler é livre,
+        agir pede sempre o teu sim.
       </p>
     );
   return (
     <div className="space-y-2">
       {items.map((c) => (
-        <div
-          key={c.id}
-          className="flex items-start gap-3 rounded-lg border px-3 py-2 text-sm"
-        >
+        <div key={c.id} className="flex items-start gap-3 rounded-lg border px-3 py-2 text-sm">
           <div className="min-w-0 flex-1">
             <div className="font-medium">{c.name}</div>
             <div className="truncate text-xs text-muted-foreground">
-              {c.url} · {c.tools.length} ferramentas
-              {c.has_key ? " · com chave" : ""}
+              {c.url} · {c.tools.length} ferramentas{c.has_key ? " · com chave" : ""}
             </div>
-            {c.last_error && (
-              <div className="text-xs text-destructive">{c.last_error}</div>
-            )}
+            {c.last_error && <div className="text-xs text-destructive">{c.last_error}</div>}
           </div>
           <Toggle
             label={c.enabled ? "Ligada" : "Desligada"}
             detail=""
             checked={c.enabled}
-            onChange={(enabled) =>
-              void patch(`/connections/${c.id}`, { enabled }).then(load)
-            }
+            onChange={(enabled) => void patch(`/connections/${c.id}`, { enabled }).then(load)}
           />
-          <DeleteButton
-            onConfirm={() => void remove(`/connections/${c.id}`).then(load)}
-          />
+          <DeleteButton onConfirm={() => void remove(`/connections/${c.id}`).then(load)} />
         </div>
       ))}
     </div>
@@ -314,12 +232,7 @@ function Connections() {
 }
 function DeleteButton({ onConfirm }: { onConfirm: () => void }) {
   return (
-    <ConfirmButton
-      size="sm"
-      variant="ghost"
-      title="Apagar"
-      onConfirm={onConfirm}
-    >
+    <ConfirmButton size="sm" variant="ghost" title="Apagar" onConfirm={onConfirm}>
       <Trash2 className="size-3.5" />
     </ConfirmButton>
   );

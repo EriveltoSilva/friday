@@ -12,14 +12,18 @@
  * A voice conversation here knows the conversation so far, and every turn
  * of it is saved and shows up in the list, marked with a microphone; the
  * tools the voice asks for run in the backend, like the text's.
+ * A web page the agent writes is an artifact: a card under that answer, and it opens in
+ * a panel at the right (artifact-panel.tsx), on its own when an answer makes a new one.
  */
 
+import { PanelRight } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AgentsPanel } from "@/components/agents-panel";
 import { Answer, ConfirmCard, ProgressCard, VoiceMark } from "@/components/answer";
+import { ArtifactCard, ArtifactPanel, isPage, pagesWritten, type WorkFile } from "@/components/artifact-panel";
 import { ChatFiles } from "@/components/chat-files";
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
@@ -72,6 +76,13 @@ export function ChatRoom() {
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true); // follow the answer unless the user scrolled up
   const [proposals, setProposals] = useState<SkillProposal[]>([]);
+  const [files, setFiles] = useState<{ chat: string; list: WorkFile[] }>({ chat: id, list: [] });
+  // the page open at the right, in this conversation (another one starts with it closed)
+  const [shown, setShown] = useState<{ chat: string; path: string | null; open: boolean }>({ chat: id, path: null, open: false });
+  const artifact = shown.chat === id ? shown : { chat: id, path: null, open: false };
+  const knownPages = useRef<{ chat: string; pages: Set<string> } | null>(null); // to notice a new page
+  const openArtifact = useCallback((path: string) => setShown({ chat: id, path, open: true }), [id]);
+  const closeArtifact = useCallback(() => setShown((a) => ({ ...a, open: false })), []);
 
   // procedures the agent learned here, waiting for the user's yes (learned in the
   // background after the next message, or after a few quiet minutes)
@@ -282,12 +293,33 @@ export function ChatRoom() {
 
   useEffect(() => () => abort.current?.abort(), []);
 
+  // the conversation's files: again after each answer, and as soon as one writes a file;
+  // a page that wasn't there before opens at the right
+  const written = draft?.tools.filter((t) => t.name === "write_file" && t.status === "done").length ?? 0;
+  const filesVersion = (messages?.length ?? 0) * 1000 + written;
+  useEffect(() => {
+    api<WorkFile[]>(`/chats/${id}/files`).then(
+      (found) => {
+        setFiles({ chat: id, list: found });
+        const pages = found.filter((f) => isPage(f.path)).map((f) => f.path);
+        const before = knownPages.current?.chat === id ? knownPages.current.pages : null;
+        knownPages.current = { chat: id, pages: new Set(pages) };
+        const fresh = before ? pages.filter((p) => !before.has(p)) : [];
+        if (fresh.length) setShown({ chat: id, path: fresh.at(-1) ?? null, open: true });
+      },
+      () => setFiles({ chat: id, list: [] }),
+    );
+  }, [id, filesVersion]);
+  const chatFiles = files.chat === id ? files.list : [];
+  const pages = chatFiles.filter((f) => isPage(f.path));
+
   const project = projects.find((p) => p.id === chat?.project_id);
   const lastAnswer = messages?.findLast((m) => m.role === "assistant");
   const canRetry = !streaming && !pending && messages?.at(-1) !== undefined;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full">
+    <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 px-3">
         <SidebarTrigger className="md:hidden" />
         {project && (
@@ -299,6 +331,16 @@ export function ChatRoom() {
           </>
         )}
         <h1 className="truncate text-sm font-medium text-foreground/90">{chat?.title ?? ""}</h1>
+        {pages.length > 0 && (
+          <button
+            onClick={() => setShown({ chat: id, path: artifact.path ?? pages.at(-1)?.path ?? null, open: !artifact.open })}
+            title={artifact.open ? "Fechar a página" : "Abrir a página"}
+            aria-pressed={artifact.open}
+            className="ml-auto rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <PanelRight className="size-4" />
+          </button>
+        )}
       </header>
 
       <div
@@ -326,6 +368,11 @@ export function ChatRoom() {
                   voice={m.voice}
                   onRetry={canRetry && !draft && m === lastAnswer && m === messages.at(-1) && !m.voice ? retry : undefined}
                 />
+                {pagesWritten(m.tool_calls, chatFiles).map((path) => (
+                  <div key={path} className="pl-11">
+                    <ArtifactCard path={path} active={artifact.open && artifact.path === path} onOpen={() => openArtifact(path)} />
+                  </div>
+                ))}
                 {proposals
                   .filter((p) => p.message_id === m.id)
                   .map((p) => (
@@ -392,7 +439,7 @@ export function ChatRoom() {
               </div>
             </div>
           )}
-          <ChatFiles chatId={id} version={messages?.length ?? 0} />
+          <ChatFiles chatId={id} files={chatFiles} onOpen={openArtifact} />
           <AgentsPanel chatId={id} version={messages?.length ?? 0} onChange={onAgent} />
           <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
           <Composer
@@ -409,6 +456,8 @@ export function ChatRoom() {
           </p>
         </div>
       </div>
+    </div>
+    <ArtifactPanel chatId={id} path={artifact.path} open={artifact.open} version={filesVersion} onClose={closeArtifact} />
     </div>
   );
 }
