@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 
 import { field, PageFrame } from "@/components/page-frame";
-import { api, patch, type UserSettings } from "@/lib/api";
+import { api, patch, type LiveVoice, type UserSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Section, Toggle } from "@/components/settings-parts";
 import { WorkSettings } from "@/components/settings-work";
@@ -26,6 +26,7 @@ const VOICE_MODES: { id: UserSettings["voice_mode"]; label: string; detail: stri
 
 export function SettingsPage() {
   const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [voices, setVoices] = useState<LiveVoice[]>([]);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -38,6 +39,7 @@ export function SettingsPage() {
       },
       (e) => setError(e instanceof Error ? e.message : String(e)),
     );
+    api<LiveVoice[]>("/voice/voices").then(setVoices, () => setVoices([]));
   }, []);
 
   async function change(body: Partial<UserSettings>) {
@@ -78,6 +80,27 @@ export function SettingsPage() {
                 </button>
               ))}
             </div>
+            {voices.length > 0 && (
+              <label className="mt-4 block space-y-1.5">
+                <span className="text-sm text-muted-foreground">Voz do Gemini Live</span>
+                <select
+                  className={cn(field, "max-w-80")}
+                  value={settings.voice_name}
+                  onChange={(e) => void change({ voice_name: e.target.value })}
+                >
+                  <option value="">A do servidor (por omissão)</option>
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.id} · {v.style}
+                      {v.jarvis ? " · a voz do Jarvis do Eric" : ""}
+                    </option>
+                  ))}
+                </select>
+                <span className="block text-xs text-muted-foreground">
+                  Vale na próxima conversa por voz, na web e no desktop. A voz local usa sempre a mesma voz portuguesa.
+                </span>
+              </label>
+            )}
           </Section>
 
           <Section title="Palavra de ativação">

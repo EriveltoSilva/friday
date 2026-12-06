@@ -1,5 +1,6 @@
 """POST /voice/token                 the stage's token (its tools, its persona; login required)
 POST /voice/web-token {chat_id?}   the web app's token (login required)
+GET  /voice/voices                 the Live voices a user can choose (their settings)
 POST /voice/tools {name, args, chat_id?}   run a tool the web voice asked for -> {result}
 
 The classic voice (no Google; optional, `uv sync --extra voice`):
@@ -14,6 +15,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from src.core.security import CurrentUser
 from src.voice.schemas import (
     CreateWebTokenRequest,
+    LiveVoiceSummary,
     RunVoiceToolRequest,
     SpeakRequest,
     TranscriptionResponse,
@@ -27,8 +29,13 @@ Service = Annotated[VoiceService, Depends(get_voice_service)]
 
 
 @router.post("/token")
-async def create_stage_token(_: CurrentUser, service: Service) -> VoiceTokenResponse:
-    return await service.stage_token()
+async def create_stage_token(user: CurrentUser, service: Service) -> VoiceTokenResponse:
+    return await service.stage_token(user)
+
+
+@router.get("/voices")
+async def list_voices(_: CurrentUser, service: Service) -> list[LiveVoiceSummary]:
+    return service.voices()
 
 
 @router.post("/web-token")

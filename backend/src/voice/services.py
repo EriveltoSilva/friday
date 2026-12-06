@@ -29,10 +29,13 @@ from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
 from src.core.exceptions import NotConfiguredException, NotFoundException, UpstreamException
 from src.identity.models import User
+from src.identity.repositories import SettingsRepository
+from src.identity.schemas import JARVIS_VOICE, LIVE_VOICES, SettingsResponse
 from src.projects.repositories import ProjectRepository
 from src.skills.repositories import SkillRepository
 from src.voice import local, prompts
 from src.voice.schemas import (
+    LiveVoiceSummary,
     RunVoiceToolRequest,
     SpeakRequest,
     TranscriptionResponse,
@@ -45,10 +48,11 @@ SESSION_TTL = dt.timedelta(minutes=30)  # messages can flow this long on one tok
 START_TTL = dt.timedelta(minutes=1)  # the session must open within this
 
 
-def live_config(settings: Settings, instruction: str, tools: list) -> dict:
+def live_config(settings: Settings, instruction: str, tools: list, voice: str = "") -> dict:
+    """`voice`: the one the user chose (their settings); else the server's, else the model's."""
     speech: dict = {"language_code": settings.voice_language}
-    if settings.voice_name:
-        speech["voice_config"] = {"prebuilt_voice_config": {"voice_name": settings.voice_name}}
+    if name := voice or settings.voice_name:
+        speech["voice_config"] = {"prebuilt_voice_config": {"voice_name": name}}
     return {
         "response_modalities": ["AUDIO"],
         "speech_config": speech,
@@ -96,12 +100,28 @@ class VoiceService:
         self.settings = settings
         self.chats = ChatRepository(db)
 
-    async def stage_token(self) -> VoiceTokenResponse:
+    async def voice_of(self, user: User) -> str:
+        """The Live voice the user chose in their settings ("" = the server's)."""
+        if user.id is None:  # pragma: no cover - the stage tests' user, never saved
+            return ""
+        data = await SettingsRepository(self.db).data(user.id)
+        return SettingsResponse.model_validate(data).voice_name
+
+    async def stage_token(self, user: User) -> VoiceTokenResponse:
         """For the stage (desktop app): its tools to open and read files, show cards and
         drive the keyboard, carried out by the stage."""
         instruction = prompts.stage_instruction(self.settings)
         tools = [{"function_declarations": STAGE_TOOLS}]
-        return await make_token(self.settings, live_config(self.settings, instruction, tools))
+        voice = await self.voice_of(user)
+        return await make_token(
+            self.settings, live_config(self.settings, instruction, tools, voice)
+        )
+
+    def voices(self) -> list[LiveVoiceSummary]:
+        return [
+            LiveVoiceSummary(id=name, style=style, jarvis=name == JARVIS_VOICE)
+            for name, style in LIVE_VOICES.items()
+        ]
 
     async def web_token(self, user: User, chat_id: uuid.UUID | None) -> VoiceTokenResponse:
         """For the web app: no access to anyone's computer, so no stage tools. The same
@@ -119,6 +139,7 @@ class VoiceService:
                 project = await ProjectRepository(self.db).get_owned(chat.project_id, user.id)
                 project_instructions = project.instructions if project else ""
         persona = await PersonaRepository(self.db).active()
+        voice = await self.voice_of(user)
         facts = await relevant_facts(self.db, self.settings, user.id, question)
         skills = await SkillRepository(self.db).index(self.settings, user.id)
         await self.db.commit()
@@ -136,7 +157,8 @@ class VoiceService:
         instruction = prompts.web_instruction(shared, context)
         declarations = [END_CONVERSATION, *gemini_live_declarations()]
         tools = [{"function_declarations": declarations}, {"google_search": {}}]
-        token = await make_token(self.settings, live_config(self.settings, instruction, tools))
+        config = live_config(self.settings, instruction, tools, voice)
+        token = await make_token(self.settings, config)
         token.slow = slow_tools()
         return token
 

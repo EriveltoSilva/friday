@@ -37,6 +37,22 @@ Engine = Literal["auto", "claude", "codex", "none"]
 EngineWhere = Literal["auto", "pc", "server"]
 
 
+# Gemini Live's prebuilt voices and how each sounds (Google's list). "" in the settings: the
+# server's (BAIO_VOICE_NAME, or the model's own). Charon is the one Eric's Jarvis talks with.
+LIVE_VOICES: dict[str, str] = {
+    "Zephyr": "viva", "Puck": "animada", "Charon": "informativa", "Kore": "firme",
+    "Fenrir": "entusiasta", "Leda": "jovem", "Orus": "firme", "Aoede": "leve",
+    "Callirrhoe": "descontraída", "Autonoe": "viva", "Enceladus": "sussurrada",
+    "Iapetus": "clara", "Umbriel": "descontraída", "Algieba": "suave", "Despina": "suave",
+    "Erinome": "clara", "Algenib": "rouca", "Rasalgethi": "informativa", "Laomedeia": "animada",
+    "Achernar": "macia", "Alnilam": "firme", "Schedar": "estável", "Gacrux": "madura",
+    "Pulcherrima": "direta", "Achird": "amigável", "Zubenelgenubi": "informal",
+    "Vindemiatrix": "gentil", "Sadachbia": "alegre", "Sadaltager": "sabedora",
+    "Sulafat": "calorosa",
+}  # fmt: skip
+JARVIS_VOICE = "Charon"
+
+
 class CrewChoice(BaseModel):
     """The user's choice for one member of the crew (jobs/crew.py): its model and effort."""
 
@@ -50,6 +66,7 @@ class SettingsResponse(BaseModel):
     # live: Gemini Live; classic: local speech recognition + the text agent + local voice
     # (no Google); auto: Live, and when it fails, offer classic
     voice_mode: VoiceMode = "auto"
+    voice_name: str = ""  # the Live voice (LIVE_VOICES); "" = the server's
     wake_word: bool = False  # desktop only: listen for "olá BAIO" (off unless the user turns it on)
     wake_name: str = "BAIO"
     talk_shortcut: str = "ctrl+alt"  # desktop: hold to talk, tap for hands-free
@@ -80,6 +97,7 @@ COMMON_WORDS = {
 
 class PatchSettingsRequest(BaseModel):
     voice_mode: VoiceMode | None = None
+    voice_name: str | None = None
     wake_word: bool | None = None
     wake_name: str | None = Field(None, pattern=r"^[A-Za-zÀ-ÿ]{4,20}$")
     talk_shortcut: str | None = Field(None, pattern=r"^[a-z]+(\+[a-z0-9]+){0,3}$")
@@ -96,6 +114,13 @@ class PatchSettingsRequest(BaseModel):
     morning_brief: bool | None = None
     engine: Engine | None = None
     engine_where: EngineWhere | None = None
+
+    @field_validator("voice_name")
+    @classmethod
+    def a_live_voice(cls, name: str | None) -> str | None:
+        if name and name not in LIVE_VOICES:
+            raise ValueError("essa voz não existe no Gemini Live")
+        return name
 
     @field_validator("wake_name")
     @classmethod

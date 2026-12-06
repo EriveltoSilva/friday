@@ -58,6 +58,7 @@ export interface Project {
 /** The user's own settings (GET/PATCH /me/settings). */
 export interface UserSettings {
   voice_mode: "live" | "classic" | "auto"; // classic: local speech, without Google
+  voice_name: string; // the Gemini Live voice ("" = the server's)
   wake_word: boolean; // desktop only, off by default
   wake_name: string;
   talk_shortcut: string;
@@ -351,4 +352,11 @@ export async function streamAnswer(
       }
     }
   }
+}
+
+/** A Gemini Live voice the user can choose (GET /voice/voices). */
+export interface LiveVoice {
+  id: string;
+  style: string;
+  jarvis: boolean; // the voice Eric's Jarvis talks with
 }

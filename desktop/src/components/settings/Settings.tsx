@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { lastError } from "@shared/errors.ts";
 import { cleanWakeName } from "@shared/voice/wake.ts";
 import { DeviceSection } from "./DeviceSection";
-import { type Talk, type UserSettings, loadSettings, saveSettings } from "@/lib/stage/talk";
+import { type Talk, type UserSettings, loadSettings, loadVoices, saveSettings } from "@/lib/stage/talk";
 
 const MODES: [UserSettings["voice_mode"], string, string][] = [
   ["auto", "Automático", "Gemini Live; se falhar, proponho a voz clássica"],
@@ -34,7 +34,10 @@ export function Settings({ talk, onClose }: { talk: Talk; onClose: () => void })
   const [name, setName] = useState(talk.settings?.wake_name ?? "BAIO");
   const [shortcut, setShortcut] = useState(talk.settings?.talk_shortcut ?? "ctrl+alt");
   const [error, setError] = useState("");
+  const [voices, setVoices] = useState<Awaited<ReturnType<typeof loadVoices>>>([]);
   const voice = window.jarvis?.voice;
+
+  useEffect(() => void loadVoices().then(setVoices), []);
 
   const refreshLocal = useCallback(async () => setLocal((await voice?.status().catch(() => null)) ?? null), [voice]);
 
@@ -123,6 +126,22 @@ export function Settings({ talk, onClose }: { talk: Talk; onClose: () => void })
             </span>
           </label>
         ))}
+        {voices.length > 0 && (
+          <label className="choice">
+            <span>
+              Voz do Gemini Live <small>na próxima conversa por voz</small>
+            </span>
+            <select value={s.voice_name ?? ""} onChange={(e) => void save({ voice_name: e.target.value })}>
+              <option value="">A do servidor</option>
+              {voices.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.id} · {v.style}
+                  {v.jarvis ? " · a voz do Jarvis do Eric" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </section>
 
       <section>

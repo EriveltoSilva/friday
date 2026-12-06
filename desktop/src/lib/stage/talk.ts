@@ -20,6 +20,7 @@ const TAP_MS = 250; // shorter: a tap (hands-free); longer: hold to talk
 
 export interface UserSettings {
   voice_mode: "live" | "classic" | "auto";
+  voice_name: string; // the Gemini Live voice ("" = the server's)
   wake_word: boolean;
   wake_name: string;
   talk_shortcut: string;
@@ -50,6 +51,16 @@ export async function loadSettings(): Promise<UserSettings | null> {
     return res.ok ? ((await res.json()) as UserSettings) : null;
   } catch {
     return null;
+  }
+}
+
+/** The Gemini Live voices the user can choose (jarvis: the one Eric's Jarvis talks with). */
+export async function loadVoices(): Promise<{ id: string; style: string; jarvis: boolean }[]> {
+  try {
+    const res = await fetch(`${API_BASE}/voice/voices`, { cache: "no-store" });
+    return res.ok ? await res.json() : [];
+  } catch {
+    return [];
   }
 }
 

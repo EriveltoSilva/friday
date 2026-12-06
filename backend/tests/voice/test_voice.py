@@ -192,3 +192,40 @@ async def test_web_voice_shares_the_text_context(settings, client, agent, monkey
     assert "Fala de crédito." in instruction
     declared = {d["name"]: d.get("behavior") for d in seen["tools"][0]["function_declarations"]}
     assert declared["search_history"] == "NON_BLOCKING" and declared["remember"] == "BLOCKING"
+
+
+async def test_each_user_chooses_the_live_voice(settings, client, agent, monkeypatch):
+    seen: dict = {}
+
+    async def make_token(s, config):
+        seen.update(config)
+        return VoiceTokenResponse(token="t", model="m", expires=dt.datetime.now(dt.UTC))
+
+    monkeypatch.setattr(voice, "make_token", make_token)
+    auth = await signup(client)
+    voices = (await client.get("/voice/voices", headers=auth)).json()
+    assert {"id": "Charon", "style": "informativa", "jarvis": True} in voices
+    assert len(voices) == 30 and sum(v["jarvis"] for v in voices) == 1
+
+    def chosen() -> str | None:
+        speech = seen["speech_config"]
+        return speech.get("voice_config", {}).get("prebuilt_voice_config", {}).get("voice_name")
+
+    settings.voice_name = ""
+    await client.post("/voice/web-token", headers=auth, json={})
+    assert chosen() is None  # nobody chose: the model's own
+
+    r = await client.patch("/me/settings", headers=auth, json={"voice_name": "Charon"})
+    assert r.json()["voice_name"] == "Charon"
+    await client.post("/voice/web-token", headers=auth, json={})
+    assert chosen() == "Charon"
+    await client.post("/voice/token", headers=auth)
+    assert chosen() == "Charon"  # the desktop's too
+
+    bad = await client.patch("/me/settings", headers=auth, json={"voice_name": "Paul"})
+    assert bad.status_code == 422
+
+    settings.voice_name = "Kore"  # back to the server's
+    await client.patch("/me/settings", headers=auth, json={"voice_name": ""})
+    await client.post("/voice/web-token", headers=auth, json={})
+    assert chosen() == "Kore"
