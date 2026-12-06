@@ -4,7 +4,7 @@
  * checked the same; here the real paths count (symbolic links resolved).
  */
 
-import { lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const MAX_BYTES = 100_000;
@@ -65,3 +65,48 @@ export async function fileCommand({ action, path: target, to, content, folders, 
     return { ok: false, error: e.code === "ENOENT" ? "o ficheiro não existe" : "não consegui", done: [] };
   }
 }
+
+const MAX_READ = 100_000;
+const MAX_LIST = 300;
+const TEXT = /\.(txt|md|markdown|csv|tsv|json|ya?ml|html?|css|js|mjs|ts|py|sql|xml|log|ini|toml)$/i;
+
+/** pc_files: list a folder, read a text file, or search names and text, inside the folders. */
+export async function filesCommand({ action, path: target, query, folders }) {
+  const root = typeof target === "string" ? target : "";
+  const allowed = (await inside(root, folders)) || (folders ?? []).some((f) => typeof f === "string" && same(path.resolve(f), path.resolve(root)));
+  if (!allowed) return { ok: false, error: "só vejo ficheiros dentro das pastas autorizadas" };
+  try {
+    if (action === "read") {
+      if (!TEXT.test(root)) return { ok: true, path: root, binary: true, bytes: (await stat(root)).size };
+      const text = await readFile(root, "utf8");
+      return { ok: true, path: root, text: text.slice(0, MAX_READ), truncated: text.length > MAX_READ };
+    }
+    const found = [];
+    const q = String(query ?? "").toLowerCase();
+    async function walk(dir, depth) {
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        if (found.length >= MAX_LIST || e.name.startsWith(".")) continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (action === "list" && depth === 0) found.push({ path: full, folder: true });
+          if (action === "search" && depth < 4) await walk(full, depth + 1);
+          continue;
+        }
+        if (action === "list") {
+          if (depth === 0) found.push({ path: full, bytes: (await stat(full)).size });
+        } else if (e.name.toLowerCase().includes(q)) found.push({ path: full, line: 0 });
+        else if (q && TEXT.test(e.name)) {
+          const lines = (await readFile(full, "utf8").catch(() => "")).split(/\r?\n/);
+          const n = lines.findIndex((l) => l.toLowerCase().includes(q));
+          if (n >= 0) found.push({ path: full, line: n + 1, text: lines[n].trim().slice(0, 200) });
+        }
+      }
+    }
+    if (action === "search" && !q) return { ok: false, error: "diz o que procurar" };
+    await walk(root, 0);
+    return { ok: true, [action === "list" ? "files" : "hits"]: found };
+  } catch (e) {
+    return { ok: false, error: e.code === "ENOENT" ? "não existe" : "não consegui ler" };
+  }
+}
+

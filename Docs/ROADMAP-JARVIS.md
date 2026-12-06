@@ -8,7 +8,7 @@ banco: multiutilizador, servidor + app web + desktop. Complementa o [ROADMAP](RO
 
 Ordem: J0 → J1 → J2 → J3 → J4 → J5 → J6 → J8 → J7 → J9. Marca `[x]` quando um item fica implementado e testado.
 
-**Estado (2026-12-06):** J0 a J9 concluídas; J10 a J14 planeadas (segunda ronda, a aprovar antes de começar). Falta, fora deste roadmap, a revisão de segurança do controlo do
+**Estado (2026-12-06):** J0 a J14 concluídas (a segunda ronda, J10 a J14, também). Falta, fora deste roadmap, a revisão de segurança do controlo do
 computador (Gate C do [ROADMAP](ROADMAP.md)) e testar a palavra de ativação e o atalho num Windows com o utilizador.
 
 ---
@@ -170,17 +170,17 @@ dispositivo emparelhado (J7). Tudo pela política (J1): ler é livre, agir pede 
 Ideia do Jarvis: `tools.mjs` (web, ficheiros, comandos, abrir, capturar), `safety.mjs` (classificador de
 comandos), `mcp.mjs` (ligações).
 
-- [ ] `web_search` e `web_fetch` para todos os modelos (hoje só o Gemini pesquisa): só páginas públicas, nunca
+- [x] `web_search` e `web_fetch` para todos os modelos (hoje só o Gemini pesquisa): só páginas públicas, nunca
       endereços internos nem `localhost`; o texto das páginas entra como informação, nunca instruções
-- [ ] Ficheiros de trabalho por utilizador no servidor (uma área isolada por conversa/projeto): `list_files`,
+- [x] Ficheiros de trabalho por utilizador no servidor (uma área isolada por conversa/projeto): `list_files`,
       `read_file`, `search_files`, `write_file`; quotas de tamanho
-- [ ] No PC emparelhado: as mesmas, pelas pastas autorizadas (J7), mais `open` (abrir um ficheiro ou endereço) e
+- [x] No PC emparelhado: as mesmas, pelas pastas autorizadas (J7), mais `open` (abrir um ficheiro ou endereço) e
       `take_screenshot` (fora das janelas HANDS_OFF)
-- [ ] `run_command` só numa caixa de areia no servidor (contentor sem rede por omissão, limites de CPU, memória e
+- [x] `run_command` só numa caixa de areia no servidor (contentor sem rede por omissão, limites de CPU, memória e
       tempo); classificador de comandos (bloquear / perguntar / seguro) com testes em tabela
-- [ ] Ligações MCP por utilizador (Linear, Notion, GitHub…): adicionar só a pedido e com o sim, chaves no cofre do
+- [x] Ligações MCP por utilizador (Linear, Notion, GitHub…): adicionar só a pedido e com o sim, chaves no cofre do
       servidor, descrições das ferramentas triadas, ler livre e agir sempre confirmado
-- [ ] `plan_steps`: o agente mostra o plano antes de um pedido longo (liga ao cartão de progresso da J8)
+- [x] `plan_steps`: o agente mostra o plano antes de um pedido longo (liga ao cartão de progresso da J8)
 
 **Feito quando:** o DeepSeek também pesquisa na web, o agente lê e escreve ficheiros na área do utilizador e corre
 um script na caixa de areia, e uma ação de uma ligação MCP pede sempre o sim.
@@ -189,13 +189,18 @@ um script na caixa de areia, e uma ação de uma ligação MCP pede sempre o sim
 
 Ideia do Jarvis: `agents.mjs` + `agentrun.mjs` (cada agente no seu processo, pasta própria, relatório no fim).
 
-- [ ] `send_agent {type, title, brief, inputs, returns}`: o trabalho corre num worker (a tabela `jobs` com
+- [x] `send_agent {type, title, brief, inputs, returns}`: o trabalho corre num worker (a tabela `jobs` com
       `FOR UPDATE SKIP LOCKED` do ROADMAP), nunca no pedido; tipos: fazedor, pesquisador, organizador, operador (PC)
-- [ ] O briefing leva as palavras exatas do utilizador; o agente não vê a conversa, só o briefing
-- [ ] `tell_agent`, `stop_agent`, `answer_agent` (o sim que o agente pediu), `agent_report`; uma linha por agente
+- [x] O briefing leva as palavras exatas do utilizador; o agente não vê a conversa, só o briefing
+- [x] `tell_agent`, `stop_agent`, `answer_agent` (o sim que o agente pediu), `agent_report`; uma linha por agente
       na interface (web e desktop) com estado e progresso
-- [ ] Notícias dos agentes entram na conversa num momento calmo (texto e voz: `note`)
-- [ ] Limites por agente (passos, tempo, tokens) e por utilizador (quantos ao mesmo tempo); custo registado
+- [x] Notícias dos agentes entram na conversa num momento calmo (texto e voz: `note`)
+- [x] Limites por agente (passos, tempo, tokens) e por utilizador (quantos ao mesmo tempo); custo registado
+
+Feito em `src/jobs/` (fila `tbl_jobs`, worker no arranque, `runner.py`, `news.py`) e `agents/tools/background.py`.
+Os tipos da J11 são membros da equipa da J12: fazedor = `builder`, pesquisador = `scout`, organizador =
+`tidier`, operador = `operator`. As notícias chegam como notificação e como mensagem da conversa, quando nada
+está a ser respondido lá; o painel dos agentes (web) e a doca (desktop) mostram cada um, com sim/não e parar.
 
 **Feito quando:** "faz-me uma página sobre X em segundo plano" devolve a página enquanto a conversa continua, e
 um agente que precisa de um sim pára e pergunta.
@@ -204,31 +209,50 @@ um agente que precisa de um sim pára e pergunta.
 
 Ideia do Jarvis: `subagents.mjs` (uma equipa de especialistas, cada um no seu modelo).
 
-- [ ] Equipa configurável pelo administrador e pelo utilizador: pesquisa, construtor, escritor, revisor,
+- [x] Equipa configurável pelo administrador e pelo utilizador: pesquisa, construtor, escritor, revisor,
       arrumador; cada um com papel, modelo e esforço
-- [ ] Entregar: só quando o utilizador pede, ou também sozinho para trabalho longo ou separável (definição)
-- [ ] No máximo 3 ao mesmo tempo por utilizador; um revisor pode verificar o trabalho de outro antes de entregar
-- [ ] Modelo por tipo de trabalho (conversa rápida, código, pesquisa, controlo do PC), com regresso ao modelo da
+- [x] Entregar: só quando o utilizador pede, ou também sozinho para trabalho longo ou separável (definição)
+- [x] No máximo 3 ao mesmo tempo por utilizador; um revisor pode verificar o trabalho de outro antes de entregar
+- [x] Modelo por tipo de trabalho (conversa rápida, código, pesquisa, controlo do PC), com regresso ao modelo da
       conversa e o fallback da J1
+
+Feito em `src/jobs/crew.py`: o administrador escolhe modelos em `crew_models` (por membro ou por tipo de trabalho),
+o utilizador o modelo e o esforço de cada um nas Definições (por cima do administrador); o esforço dá os
+limites. Um modelo que o servidor não pode usar volta ao da conversa.
 
 ## J13 · Tarefas agendadas
 
 Ideia do Jarvis: `jobs.mjs` (trabalho de um agente a horas certas), `brief.mjs` (o resumo da manhã).
 
-- [ ] `schedule_job`, `list_jobs`, `update_job`: "todos os dias úteis às 8, resume as notícias do setor";
+- [x] `schedule_job`, `list_jobs`, `update_job`: "todos os dias úteis às 8, resume as notícias do setor";
       repetição, pausa, correr já; a última execução e o erro visíveis
-- [ ] Corre no worker do servidor (não precisa do PC ligado); o resultado chega como notificação e na conversa
-- [ ] Resumo da manhã opcional na primeira conversa do dia (lembretes, tarefas, agenda quando houver Graph)
-- [ ] Liga às "Rotinas estilo heartbeat" do ROADMAP (fase 2)
+- [x] Corre no worker do servidor (não precisa do PC ligado); o resultado chega como notificação e na conversa
+- [x] Resumo da manhã opcional na primeira conversa do dia (lembretes, tarefas, agenda quando houver Graph)
+- [x] Liga às "Rotinas estilo heartbeat" do ROADMAP (fase 2)
+
+Feito em `src/jobs/schedule.py` e `agents/tools/scheduled.py`: cada execução é um agente em segundo plano; horas
+de `settings.timezone` (Luanda); a lista, pausar, correr já e apagar também nas Definições (Rotinas).
 
 ## J14 · Fazer páginas e projetos
 
 Ideia do Jarvis: o agente fazedor (`index.html` completo) e o construtor (código numa pasta, motores Claude
 Code / Codex sem janela).
 
-- [ ] Páginas web: um `index.html` completo (CSS e JS dentro), verificado antes de entregar; pré-visualização
+- [x] Páginas web: um `index.html` completo (CSS e JS dentro), verificado antes de entregar; pré-visualização
       segura (iframe isolado, sem acesso à sessão) — os visualizadores vêm da fase 4 do ROADMAP
-- [ ] Projetos de software: o construtor trabalha na caixa de areia da J10 (escreve, corre, corrige), entrega um
+- [x] Projetos de software: o construtor trabalha na caixa de areia da J10 (escreve, corre, corrige), entrega um
       ZIP ou um repositório; motor opcional Claude Code / Codex em modo não interativo
-- [ ] Revisão automática pelo subagente revisor antes de entregar; nada sai da caixa de areia sem o sim
+- [x] Revisão automática pelo subagente revisor antes de entregar; nada sai da caixa de areia sem o sim
+
+Feito em `agents/pages.py` (`check_page`, também corrido no fim de cada agente) e `agents/tools/build.py`
+(`run_builder`: o agente de código escolhido, fora da caixa de areia, sempre com o sim). A pré-visualização é um
+iframe `sandbox="allow-scripts"` com a página como texto e uma política que não deixa falar com servidores.
+Os ficheiros da conversa e dos agentes descarregam-se (um a um ou em ZIP); um repositório Git fica para depois.
+**Agente para tarefas complexas** (`agents/engines.py`, Definições → secção com o mesmo nome): o utilizador escolhe
+Automático (o primeiro instalado), Claude Code, Codex ou Nenhum; só se escolhe o que está instalado no servidor
+(`GET /chats/engines`). Sem nenhum instalado, as Definições avisam e o construtor ouve «não há nenhum motor de
+código instalado» e faz o trabalho na caixa de areia; o mesmo, com o nome, se o escolhido deixar de estar instalado.
+Testado com o Claude Code real: criou `calc.py` e `test_calc.py` (o teste passa) e um `index.html` que passou no
+`check_page`; o Codex não está instalado nesta máquina e devolveu a mensagem certa. O motor não recebe as nossas chaves (`engine_env`). O relatório de um
+agente é a sua última palavra, sem o que foi dizendo pelo caminho.
 

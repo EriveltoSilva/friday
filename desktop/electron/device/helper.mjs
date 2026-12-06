@@ -41,6 +41,7 @@ export function compileArgs(fw, out, sources) {
     ref("WPF\\UIAutomationTypes.dll"),
     ref("WPF\\WindowsBase.dll"),
     ref("System.Web.Extensions.dll"),
+    ref("System.Drawing.dll"),
     ...sources,
   ];
 }

@@ -30,6 +30,14 @@ class ToolContext:
     run_id: uuid.UUID | None = None
     no_tools: bool = False  # a chat without tools (the welcome chat)
     confirmed: bool = False  # the user just said yes to this call (the PC checks it again)
+    area: str = ""  # the workspace folder (agents/workspace.py); "" = the conversation's
+    allowed: tuple[str, ...] | None = None  # a background agent's tools (None: all)
+    agent_id: uuid.UUID | None = None  # set when a background agent is the one running
+    # what the user said to a background agent mid-run (tell_agent): read between rounds
+    inbox: Callable[[], Awaitable[list[str]]] | None = None
+
+    def workspace(self) -> str:
+        return self.area or f"chats/{self.chat_id}"
 
 
 @dataclass(frozen=True)
@@ -73,19 +81,37 @@ def plain(label: str) -> str:
 
 
 def _registry() -> dict[str, Tool]:
-    from src.agents.tools import history, memory, pc, skills
+    from src.agents.tools import (
+        background,
+        build,
+        command,
+        connections,
+        files,
+        history,
+        memory,
+        pc,
+        plan,
+        scheduled,
+        skills,
+        web,
+    )  # fmt: skip
 
-    return {t.name: t for t in [*history.TOOLS, *memory.TOOLS, *skills.TOOLS, *pc.TOOLS]}
+    groups = [
+        history, memory, skills, pc, web, files, command, plan, build, connections, background,
+        scheduled,
+    ]  # fmt: skip
+    return {t.name: t for g in groups for t in g.TOOLS}
 
 
 TOOLS: dict[str, Tool] = _registry()
 
 
-def specs(channel: Channel = Channel.TEXT) -> list[dict]:
+def specs(channel: Channel = Channel.TEXT, allowed: tuple[str, ...] | None = None) -> list[dict]:
     return [
         t.spec()
         for t in TOOLS.values()
-        if channel == Channel.TEXT or (t.voice and t.risk != Risk.IRREVERSIBLE)
+        if (channel == Channel.TEXT or (t.voice and t.risk != Risk.IRREVERSIBLE))
+        and (allowed is None or t.name in allowed)
     ]
 
 

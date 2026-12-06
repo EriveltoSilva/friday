@@ -42,6 +42,8 @@ um modelo falso: nunca gastam chamadas reais.
 | `src/projects/` | conversas agrupadas, com instruções que o agente segue | `/projects/*` |
 | `src/agents/` | o agente: fornecedores de modelos, persona, contexto, resumos, títulos | — |
 | `src/devices/` | PCs emparelhados com cada utilizador e a ligação deles (WebSocket); o que nunca se toca no PC | `/devices/*` |
+| `src/connections/` | as apps de cada utilizador por MCP (Linear, Notion…), com a chave cifrada | `/connections/*` |
+| `src/jobs/` | o worker: agentes em segundo plano (a equipa, o revisor), tarefas agendadas, notificações | `/agents/*` `/scheduled-jobs/*` `/notifications` |
 | `src/voice/` | tokens de uso único para o Gemini Live (palco e web); a voz clássica local (Whisper, Piper) | `/voice/*` |
 | `src/stage/` | o palco e este PC: presença, board, notas, media, ficheiros, rato/teclado | `/config` `/presence` `/tree` `/note` `/props` `/media/*` `/cmd` `/state` `/fs/*` `/desktop` |
 
@@ -60,7 +62,15 @@ Cada módulo segue o mesmo padrão: `routes.py` (HTTP) → `services.py` (lógic
 | `GET /chats/{id}/messages` | as mensagens, por ordem |
 | `POST /chats/{id}/messages` `{content}` | perguntar: a resposta chega em SSE (`delta`, `done`, `error`) |
 | `GET /chats/models` | os modelos para escolher (por agora só o que está em uso está disponível) |
+| `GET /chats/engines` | os agentes para tarefas complexas (Claude Code, Codex) e quais estão instalados |
 | `POST /chats/{id}/voice` `{user, assistant}` | guardar uma volta da conversa de voz |
+| `GET /chats/{id}/files` · `GET /chats/{id}/files/{path}` | o que o agente escreveu na pasta da conversa · descarregar |
+| `GET /agents?chat_id=` · `GET /agents/{id}` | os meus agentes em segundo plano · um, com o relatório |
+| `POST /agents/{id}/answer` `{approve}` · `/tell` `{message}` · `/stop` | o sim que espera · um recado · parar |
+| `GET /agents/{id}/files/{path}` · `GET /agents/{id}/zip` | os ficheiros que fez, um a um ou em ZIP |
+| `GET /scheduled-jobs` · `PATCH/DELETE /scheduled-jobs/{id}` · `POST .../run` | tarefas agendadas: pausar, apagar, correr já |
+| `GET /notifications` · `POST /notifications/read` | o que aconteceu enquanto estava fora · marcar como lidas |
+| `GET/PATCH/DELETE /connections[/{id}]` | as ligações MCP (adicionadas a pedir ao agente) |
 | `GET/POST /projects` · `GET/PATCH/DELETE /projects/{id}` | projetos: nome, descrição, instruções |
 | `POST /devices/pairings` | código de 6 dígitos para emparelhar um PC (10 minutos) |
 | `POST /devices/pair` `{username, code, name, platform}` | o PC troca o código pelo seu token (mostrado uma vez) |
@@ -79,8 +89,10 @@ projeto, um resumo da parte antiga da conversa e as mensagens recentes que coube
 as mais antigas são resumidas em segundo plano. A primeira resposta dá o título à conversa.
 
 Quem responde depende de `BAIO_CHAT_PROVIDER`. Por omissão (`auto`) é a DeepSeek quando há
-`DEEPSEEK_API_KEY`, e o Gemini caso contrário. Só o Gemini pesquisa na web, e as páginas usadas
-ficam guardadas na mensagem. A voz é sempre Gemini Live.
+`DEEPSEEK_API_KEY`, e o Gemini caso contrário. Qualquer modelo pesquisa na web (`web_search`, pelo
+Gemini com Google Search) e lê páginas públicas (`web_fetch`); os comandos correm numa caixa de areia
+docker sem rede (`run_command`). O trabalho longo vai para agentes em segundo plano, num worker que
+arranca com a API (`BAIO_WORKER_ENABLED`). A voz é sempre Gemini Live.
 
 ## Voz (Gemini Live)
 

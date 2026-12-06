@@ -137,6 +137,22 @@ async def complete(settings: Settings, prompt: str) -> str:
     return (response.text or "").strip()
 
 
+async def search(settings: Settings, query: str) -> tuple[str, list[dict]]:
+    """A web search for any model's agent: Gemini with Google Search answers, with sources."""
+    response = await _client(settings).aio.models.generate_content(
+        model=settings.chat_model,
+        contents=f"Pesquisa na web e responde com os factos encontrados, curto: {query}",
+        config=types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())]),
+    )
+    sources: list[dict] = []
+    cand = response.candidates[0] if response.candidates else None
+    meta = cand.grounding_metadata if cand else None
+    for g in (meta.grounding_chunks or []) if meta else []:
+        if g.web and g.web.uri and not any(s["url"] == g.web.uri for s in sources):
+            sources.append({"title": g.web.title or g.web.uri, "url": g.web.uri})
+    return (response.text or "").strip(), sources
+
+
 async def embed(settings: Settings, texts: list[str]) -> list[list[float]]:
     response = await _client(settings).aio.models.embed_content(
         model=settings.embedding_model,

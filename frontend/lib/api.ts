@@ -64,6 +64,67 @@ export interface UserSettings {
   learn_skills: boolean; // propose procedures learned from answers, for the user to validate
   intro_done: boolean; // the welcome chat was started or skipped
   tour_done: boolean; // the first-run steps were seen or skipped
+  delegate: "ask" | "auto"; // background agents only when asked, or also on its own
+  crew: Record<string, { model: string | null; effort: "low" | "medium" | "high" | null }>;
+  morning_brief: boolean; // the day's first conversation starts with a brief
+  engine: "auto" | "claude" | "codex" | "none"; // the agent for complex tasks
+}
+
+/** An agent for complex tasks (Claude Code, Codex): usable only when installed on the server. */
+export interface Engine {
+  id: string;
+  name: string;
+  installed: boolean;
+}
+
+/** A background agent (GET /agents): work the BAIO does while the conversation goes on. */
+export interface Agent {
+  id: string;
+  chat_id: string | null;
+  parent_id: string | null; // a reviewer: the agent whose work it checks
+  kind: string; // scout, builder, writer, reviewer, tidier, operator
+  title: string;
+  status: "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
+  progress: string;
+  pending: { tool_call_id: string; label: string } | null; // waiting for the user's yes
+  files: { path: string; bytes: number }[];
+  steps: number;
+  tokens: number;
+  error: string | null;
+  created_at: string;
+  ended_at: string | null;
+}
+
+export interface AgentDetail extends Agent {
+  brief: string;
+  report: string;
+  model: string | null;
+  effort: string;
+  review: boolean;
+}
+
+/** Something that happened while the user was away (GET /notifications). */
+export interface Notice {
+  id: string;
+  title: string;
+  body: string;
+  chat_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+/** Work at set times (GET /scheduled-jobs). */
+export interface ScheduledJob {
+  id: string;
+  title: string;
+  prompt: string;
+  kind: string;
+  when: string; // "nos dias úteis às 08:00"
+  paused: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
 }
 
 /** A procedure (skill): how to do something, which the agent follows when a request fits. */
@@ -234,6 +295,20 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 /** POST and get bytes back (the classic voice's sentences, as WAV). */
 export async function postForBytes(path: string, body: unknown, signal?: AbortSignal): Promise<ArrayBuffer> {
   return (await call(path, { method: "POST", body: JSON.stringify(body), signal })).arrayBuffer();
+}
+
+/** A text file the backend serves (a page to preview). */
+export async function getText(path: string): Promise<string> {
+  return (await call(path)).text();
+}
+
+/** Download a file the backend serves (with the session, so a plain link won't do). */
+export async function download(path: string, filename: string): Promise<void> {
+  const blob = await (await call(path)).blob();
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export const post = <T>(path: string, body: unknown) =>

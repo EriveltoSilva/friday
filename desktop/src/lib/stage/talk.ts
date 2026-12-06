@@ -123,6 +123,11 @@ export class Talk {
     return this.current?.status ?? "off";
   }
 
+  /** Something to say at a calm moment of the conversation (a background agent's news). */
+  note(text: string): void {
+    if (this.current === this.live && this.live.status === "on") this.live.note(text);
+  }
+
   /** The user's settings (loaded, or just saved): the wake phrase and the shortcut follow them. */
   async apply(settings?: UserSettings | null): Promise<void> {
     this.settings = settings ?? (await loadSettings());

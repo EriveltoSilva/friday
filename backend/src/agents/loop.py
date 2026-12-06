@@ -34,7 +34,7 @@ from dataclasses import replace
 from src.agents import errors, policy, runs, runtime
 from src.agents.enums import Channel, ToolCallStatus
 from src.agents.filters import TurnFilter
-from src.agents.tools import TOOLS, Tool, ToolContext, specs
+from src.agents.tools import TOOLS, Tool, ToolContext, plain, specs
 
 LOOP_LIMIT = 3  # the same call, nothing changed: the next one is refused
 FAIL_LIMIT = 3  # failures of one tool in a run
@@ -139,6 +139,8 @@ async def _handle_calls(
     while queue:
         call = queue.pop(0)
         tool = TOOLS.get(call["name"])
+        if tool and ctx.allowed is not None and tool.name not in ctx.allowed:
+            tool = None  # not one of this agent's tools
         args = call["args"]
         label = tool.say(args) if tool and isinstance(args, dict) else ""
         verdict = policy.decide(tool, args, ctx.channel, label)
@@ -150,7 +152,9 @@ async def _handle_calls(
             yield await _refuse(ctx, run_id, state, call, tool, refused, "loop_guard")
             continue
         if verdict.level == "ask":
-            args, label = await tool.prepare(ctx, args) if tool.prepare else (args, label)
+            if tool.prepare:  # the label in plain words: no paths, no long text it would write
+                args, label = await tool.prepare(ctx, args)
+                label = plain(label)
             call_id = await runs.record_call(
                 user_id=ctx.user_id,
                 chat_id=ctx.chat_id,
@@ -253,7 +257,7 @@ async def run_agent(
 ) -> AsyncIterator[dict]:
     settings = ctx.settings
     started = time.monotonic()
-    tools = [] if ctx.no_tools else specs(ctx.channel)
+    tools = [] if ctx.no_tools else specs(ctx.channel, ctx.allowed)
     previous = ""  # the last turn's text: a turn that only repeats it is dropped
     while True:
         if await runs.cancelled(run_id):
@@ -265,6 +269,9 @@ async def run_agent(
         if state["tokens"] >= settings.agent_max_tokens:
             yield _limit(state, errors.TOKENS)
             return
+        if ctx.inbox and (notes := await ctx.inbox()):  # a background agent's news from the user
+            for note in notes:
+                state["steps"].append({"role": "user", "text": f"Nota do utilizador: {note}"})
         state["n_steps"] += 1
         info: dict = {}
         step_text = ""
@@ -292,6 +299,8 @@ async def run_agent(
             state["text"] += text
             yield {"type": "delta", "text": text}
         previous = step_text or previous
+        if step_text.strip():
+            state["last"] = step_text  # the final word, without what was said on the way
         state["tokens"] += info.get("tokens") or 0
         for source in info.get("sources") or []:
             if source not in state["sources"]:

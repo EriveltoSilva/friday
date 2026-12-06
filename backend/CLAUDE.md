@@ -58,6 +58,10 @@ backend/
 │   │                        (signed), installed from GitHub        /skills/*, /admin/skills/*
 │   ├── devices/             PCs paired with a user, their WebSocket /devices/*
 │   │                        (hub.py: the protocol; safety.py: apps never touched, risky clicks)
+│   ├── connections/         the user's apps through MCP (keys sealed) /connections/*
+│   ├── jobs/                the worker (tbl_jobs, FOR UPDATE SKIP LOCKED) and what it runs:
+│   │                        background agents (crew.py, runner.py, news.py), scheduled jobs
+│   │                        (schedule.py), notifications   /agents/*, /scheduled-jobs/*, /notifications
 │   ├── voice/               Gemini Live tokens; the classic voice   /voice/*
 │   │                        (Whisper + Piper here, `--extra voice`)
 │   └── stage/               the desktop stage and this PC: presence, board, notes,
@@ -106,9 +110,14 @@ desktop) share.
 | `limits.py` | providers out of quota/credit/down (`tbl_provider_limits`) and the fallback model |
 | `runs.py` | one run at a time per conversation (queue, cancel, reject), the tool audit |
 | `memory.py` | facts about the user: the relevant ones for an answer, the extraction after it |
+| `workspace.py` | each user's files on the server: an area per chat, project or background agent, with a quota |
+| `web.py` | `web_fetch` for any model: public addresses only (every redirect checked), the page's text |
+| `sandbox.py` | `run_command` in a throwaway container (no network, limits) and the command classifier |
+| `pages.py` | `check_page`: a complete page, nothing loaded from outside, before it is delivered |
 | `models.py` | `Persona` (versioned), `AgentRun`, `ToolCall` |
 
-It never imports a domain's services; domains call it. `learning.py` proposes procedures
+It never imports a domain's services; domains call it (`src/jobs/runner.py` drives the same
+loop for background agents, with `ToolContext.allowed`, `area` and `inbox`). `learning.py` proposes procedures
 learned from a run (src/skills holds them); `tools/skills.py` lets the agent follow them.
 
 ## Key patterns

@@ -854,3 +854,39 @@
     opacity: 0.3;
   }
 }
+
+/* background agents (AgentsDock) */
+.agents-dock {
+  position: fixed;
+  left: 16px;
+  bottom: 56px;
+  width: min(360px, 40vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 30;
+  font-size: 13px;
+}
+.agents-dock .agent {
+  background: rgba(10, 16, 24, 0.82);
+  border: 1px solid rgba(120, 200, 255, 0.25);
+  border-radius: 10px;
+  padding: 6px 10px;
+  color: #dbefff;
+}
+.agents-dock .agent.waiting { border-color: rgba(255, 200, 80, 0.7); }
+.agents-dock .agent.failed { border-color: rgba(255, 110, 110, 0.6); }
+.agents-dock .agent-line { display: flex; align-items: center; gap: 6px; }
+.agents-dock button { background: none; border: 1px solid rgba(120, 200, 255, 0.3); color: inherit; border-radius: 6px; padding: 1px 8px; cursor: pointer; }
+.agents-dock .agent-title { flex: 1; border: none; text-align: left; display: flex; gap: 6px; align-items: center; min-width: 0; padding: 0; }
+.agents-dock .agent-title small { opacity: 0.65; margin-left: auto; white-space: nowrap; }
+.agents-dock .dot { width: 7px; height: 7px; border-radius: 50%; background: #6cf; flex-shrink: 0; }
+.agents-dock .running .dot, .agents-dock .queued .dot { animation: agent-pulse 1.2s infinite; }
+.agents-dock .waiting .dot { background: #fc5; }
+.agents-dock .failed .dot { background: #f77; }
+.agents-dock .agent-progress { display: block; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agents-dock .agent-open { margin-top: 6px; max-height: 40vh; overflow-y: auto; }
+.agents-dock .report { white-space: pre-wrap; margin: 0 0 6px; }
+.agents-dock .file { display: block; border: none; padding: 2px 0; text-align: left; }
+.agents-dock .error { color: #f99; margin: 0 0 4px; }
+@keyframes agent-pulse { 50% { opacity: 0.3; } }

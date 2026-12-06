@@ -1,8 +1,10 @@
+import datetime as dt
 import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.chats.enums import MessageRole
 from src.chats.models import Chat, Message
 from src.core.database import any_word_query
 
@@ -21,7 +23,7 @@ class ChatRepository:
     async def list_for_user(
         self, user_id: uuid.UUID, project_id: uuid.UUID | None = None
     ) -> list[Chat]:
-        query = select(Chat).where(Chat.user_id == user_id)
+        query = select(Chat).where(Chat.user_id == user_id, Chat.kind != "agent")
         if project_id:
             query = query.where(Chat.project_id == project_id)
         return list((await self.db.scalars(query.order_by(Chat.updated_at.desc()))).all())
@@ -38,6 +40,19 @@ class ChatRepository:
 
     async def count_messages(self, chat_id: uuid.UUID) -> int:
         query = select(func.count()).select_from(Message).where(Message.chat_id == chat_id)
+        return await self.db.scalar(query) or 0
+
+    async def questions_since(self, user_id: uuid.UUID, since: dt.datetime) -> int:
+        query = (
+            select(func.count())
+            .select_from(Message)
+            .join(Chat, Chat.id == Message.chat_id)
+            .where(
+                Chat.user_id == user_id,
+                Message.role == MessageRole.USER,
+                Message.created_at >= since,
+            )
+        )
         return await self.db.scalar(query) or 0
 
     async def search_messages(

@@ -14,8 +14,8 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { app, dialog, ipcMain, net, safeStorage } from "electron";
-import { fileCommand } from "./files.mjs";
+import { app, dialog, ipcMain, net, safeStorage, shell } from "electron";
+import { fileCommand, filesCommand, inside } from "./files.mjs";
 import { dispatch } from "./protocol.mjs";
 import { run } from "./helper.mjs";
 import { createOverlay } from "./overlay.mjs";
@@ -46,6 +46,18 @@ export function setupDevice(base, authorize, trusted) {
     send: (m) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m)),
     run: (cmd, args, opts) => run(helperDir(), cmd, args, opts),
     file: fileCommand,
+    files: filesCommand,
+    open: async ({ target, folders }) => {
+      if (/^https?:\/\//i.test(String(target))) {
+        await shell.openExternal(String(target));
+        return { ok: true, done: ["abri o endereço no browser"] };
+      }
+      if (!(await inside(String(target), folders)) || /\.(exe|bat|cmd|ps1|vbs|js|msi|lnk|scr|com|hta|reg)$/i.test(String(target))) {
+        return { ok: false, error: "só abro endereços web ou ficheiros das pastas autorizadas" };
+      }
+      const failed = await shell.openPath(String(target));
+      return failed ? { ok: false, error: failed } : { ok: true, done: ["abri o ficheiro"] };
+    },
   };
 
   async function load() {

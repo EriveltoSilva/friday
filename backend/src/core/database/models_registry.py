@@ -5,21 +5,28 @@ A new model is not seen by `alembic revision --autogenerate` until it is importe
 
 from src.agents.models import AgentRun, Persona, ProviderLimit, ToolCall
 from src.chats.models import Chat, Message
+from src.connections.models import McpConnection
 from src.devices.models import Device, DevicePairing
 from src.identity.models import User, UserSettings
+from src.jobs.models import BackgroundAgent, Job, Notification, ScheduledJob
 from src.memories.models import UserMemory
 from src.projects.models import Project
 from src.skills.models import Skill, SkillProposal, SkillUsage, SkillVersion
 
 __all__ = [
     "AgentRun",
+    "BackgroundAgent",
     "Chat",
     "Device",
     "DevicePairing",
+    "Job",
+    "McpConnection",
     "Message",
+    "Notification",
     "Persona",
     "Project",
     "ProviderLimit",
+    "ScheduledJob",
     "Skill",
     "SkillProposal",
     "SkillUsage",

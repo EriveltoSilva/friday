@@ -1,10 +1,13 @@
 """GET    /chats?project_id=           my conversations, most recent first
 GET    /chats/models                the models a conversation can use
+GET    /chats/engines               the agents for complex tasks, and which are installed
 POST   /chats          {title?, project_id?, model?}
 GET    /chats/{id}                  with `pending` when a tool waits for confirmation
 PATCH  /chats/{id}     {title?, pinned?, project_id?, model?}
 DELETE /chats/{id}                  messages and all
 GET    /chats/{id}/messages         in order
+GET    /chats/{id}/files            what the agent wrote in its work folder (a project's: shared)
+GET    /chats/{id}/files/{path}     one of them (download)
 POST   /chats/{id}/messages {content, if_busy?}   ask
 POST   /chats/{id}/retry    {if_busy?}            answer the last question again
 POST   /chats/{id}/tool-calls/{call_id}/confirm {approve}   yes or no to an irreversible tool
@@ -22,7 +25,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from src.chats.schemas import (
@@ -32,12 +35,14 @@ from src.chats.schemas import (
     ConfirmToolCallRequest,
     CreateChatRequest,
     EndVoiceCallRequest,
+    EngineResponse,
     MessageResponse,
     PatchChatRequest,
     RetryAnswerRequest,
     SaveVoiceTurnRequest,
     SendMessageRequest,
     VoiceTurnResponse,
+    WorkspaceFileSummary,
 )
 from src.chats.services.answer_services import AnswerService, get_answer_service
 from src.chats.services.chat_services import (
@@ -82,6 +87,11 @@ async def list_models(user: CurrentUser, service: Service) -> list[ChatModelResp
     return service.list_models()
 
 
+@router.get("/engines")
+async def list_engines(user: CurrentUser, service: Service) -> list[EngineResponse]:
+    return service.list_engines()
+
+
 @router.post("", status_code=201)
 async def create_chat(body: CreateChatRequest, user: CurrentUser, service: Service) -> ChatResponse:
     return await service.create_chat(user, body)
@@ -107,6 +117,21 @@ async def patch_chat(
 @router.delete("/{chat_id}", status_code=204)
 async def delete_chat(chat_id: uuid.UUID, user: CurrentUser, service: Service) -> None:
     await service.delete_chat(user, chat_id)
+
+
+@router.get("/{chat_id}/files")
+async def list_files(
+    chat_id: uuid.UUID, user: CurrentUser, service: Service
+) -> list[WorkspaceFileSummary]:
+    return await service.files(user, chat_id)
+
+
+@router.get("/{chat_id}/files/{path:path}")
+async def get_file(
+    chat_id: uuid.UUID, path: str, user: CurrentUser, service: Service
+) -> FileResponse:
+    file = await service.file(user, chat_id, path)
+    return FileResponse(file, filename=file.name)  # a download, never shown as a page here
 
 
 @router.get("/{chat_id}/messages")

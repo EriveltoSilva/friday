@@ -13,6 +13,10 @@ DEFAULTS = {
     "intro_done": False,
     "tour_done": False,
     "pc_folders": [],
+    "delegate": "ask",
+    "crew": {},
+    "morning_brief": False,
+    "engine": "auto",
 }
 
 

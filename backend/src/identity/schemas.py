@@ -30,6 +30,17 @@ class PatchUserRequest(BaseModel):
 
 
 VoiceMode = Literal["live", "classic", "auto"]
+Effort = Literal["low", "medium", "high"]
+
+
+Engine = Literal["auto", "claude", "codex", "none"]
+
+
+class CrewChoice(BaseModel):
+    """The user's choice for one member of the crew (jobs/crew.py): its model and effort."""
+
+    model: str | None = Field(None, max_length=64)
+    effort: Effort | None = None
 
 
 class SettingsResponse(BaseModel):
@@ -46,6 +57,12 @@ class SettingsResponse(BaseModel):
     tour_done: bool = False  # the first-run steps were seen (or skipped)
     # folders on the user's PC where the BAIO may write, move or delete files (after a yes)
     pc_folders: list[str] = Field(default_factory=list, max_length=10)
+    # background agents: only when the user asks (ask), or also on its own for long work (auto)
+    delegate: Literal["ask", "auto"] = "ask"
+    crew: dict[str, CrewChoice] = Field(default_factory=dict)  # scout, builder... (jobs/crew.py)
+    morning_brief: bool = False  # the first conversation of the day starts with a brief
+    # the agent for complex tasks (agents/engines.py): whichever is installed, one, or none
+    engine: Engine = "auto"
 
 
 # words heard all the time, and other assistants' names: as a wake name they'd wake it by
@@ -70,6 +87,12 @@ class PatchSettingsRequest(BaseModel):
     pc_folders: list[Annotated[str, Field(min_length=3, max_length=260)]] | None = Field(
         None, max_length=10
     )
+    delegate: Literal["ask", "auto"] | None = None
+    crew: dict[Annotated[str, Field(pattern=r"^[a-z]{3,16}$")], CrewChoice] | None = Field(
+        None, max_length=10
+    )
+    morning_brief: bool | None = None
+    engine: Engine | None = None
 
     @field_validator("wake_name")
     @classmethod

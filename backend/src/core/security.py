@@ -11,6 +11,7 @@ without asking again. SSO (Entra ID) will replace the password form later; the
 token and everything after it stay the same (accounts are matched by email).
 """
 
+import base64
 import datetime as dt
 import hashlib
 import hmac
@@ -68,6 +69,28 @@ def sign(settings: Settings, text: str) -> str:
 
 def signed(settings: Settings, text: str, signature: str | None) -> bool:
     return bool(signature) and hmac.compare_digest(sign(settings, text), signature or "")
+
+
+def _vault(settings: Settings):
+    from cryptography.fernet import Fernet
+
+    key = hashlib.sha256(f"vault:{_jwt_secret(settings)}".encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def seal(settings: Settings, text: str) -> str:
+    """Encrypt a secret kept for the user (an MCP connection's key), with the server's secret."""
+    return _vault(settings).encrypt(text.encode()).decode()
+
+
+def unseal(settings: Settings, token: str) -> str | None:
+    """The secret back; None when it can't be read (the server's secret changed)."""
+    from cryptography.fernet import InvalidToken
+
+    try:
+        return _vault(settings).decrypt(token.encode()).decode()
+    except InvalidToken:
+        return None
 
 
 def create_access_token(user: User, settings: Settings) -> str:

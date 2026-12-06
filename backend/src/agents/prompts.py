@@ -87,3 +87,27 @@ Responde só com JSON, uma lista de operações (lista vazia se não houver nada
  {{"op": "delete", "id": "<id>"}}]
 Usa update quando a conversa corrige ou completa um facto que já sabes, e delete quando o \
 contradiz. Devolve só o que é novo ou muda: o que já sabes fica de fora."""
+
+
+# background agents (send_agent): only when asked, or also on its own (user setting `delegate`)
+DELEGATE = {
+    "ask": (
+        "\n\nAgentes em segundo plano (send_agent): só quando o utilizador pede para fazer "
+        "algo em segundo plano, à parte, ou enquanto falam de outra coisa."
+    ),
+    "auto": (
+        "\n\nAgentes em segundo plano (send_agent): usa-os quando o utilizador pede, e também "
+        "por tua iniciativa para trabalho longo ou que se separa bem (uma página, uma pesquisa "
+        "grande, vários documentos); diz-lhe que o fizeste. No máximo 3 ao mesmo tempo."
+    ),
+}
+
+
+def morning_note(unread: list[str], today: list[str]) -> str:
+    """The first conversation of the day starts with a short brief (user setting)."""
+    lines = [f"- notícia por ler: {t}" for t in unread] + [f"- hoje: {t}" for t in today]
+    return (
+        "\n\nÉ a primeira conversa do dia. Começa a resposta com um resumo da manhã, curto "
+        "(2 a 4 linhas), a partir disto, e depois responde ao que o utilizador disse:\n"
+        + "\n".join(lines)
+    )

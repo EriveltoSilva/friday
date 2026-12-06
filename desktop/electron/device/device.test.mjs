@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileCommand, inside } from "./files.mjs";
+import { fileCommand, filesCommand, inside } from "./files.mjs";
 import { compileArgs, progressLines } from "./helper.mjs";
 import { dispatch, guideMarks } from "./protocol.mjs";
 
@@ -32,6 +32,8 @@ function fakes(answers = {}) {
       return answers[cmd] ? answers[cmd](args, opts) : { ok: true, cmd };
     },
     file: async (args) => ({ ok: true, file: args.action }),
+    files: async (args) => ({ ok: true, files: [args.path] }),
+    open: async (args) => ({ ok: true, opened: args.target }),
   };
   return deps;
 }
@@ -137,4 +139,40 @@ test("files only inside the authorized folders, with the user's yes", async () =
     await symlink(root, path.join(ok, "fuga"));
     assert.ok(!(await inside(path.join(ok, "fuga", "x"), folders)));
   }
+});
+
+test("pc_files, pc_open and capture reach their handlers", async () => {
+  const deps = fakes();
+  await dispatch({ id: "h", cmd: "files", args: { path: "C:\\Dados" } }, deps);
+  assert.deepEqual(deps.sent.at(-1).files, ["C:\\Dados"]);
+  await dispatch({ id: "i", cmd: "open", args: { target: "https://a.ao" } }, deps);
+  assert.equal(deps.sent.at(-1).opened, "https://a.ao");
+  await dispatch({ id: "j", cmd: "capture", args: { window: "x" } }, deps);
+  assert.equal(deps.sent.at(-1).cmd, "capture");
+});
+
+test("filesCommand lists, reads and searches only inside the folders", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "baio-files-"));
+  const folders = [dir];
+  await writeFile(path.join(dir, "notas.md"), "linha um\nCrédito aprovado\n");
+  await writeFile(path.join(dir, "foto.png"), "x");
+  await writeFile(path.join(dir, ".escondido"), "x");
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir(path.join(dir, "sub"));
+  await writeFile(path.join(dir, "sub", "credito.txt"), "nada");
+
+  const listed = await filesCommand({ action: "list", path: dir, folders });
+  assert.deepEqual(listed.files.map((f) => path.basename(f.path)).sort(), ["foto.png", "notas.md", "sub"]);
+  const read = await filesCommand({ action: "read", path: path.join(dir, "notas.md"), folders });
+  assert.match(read.text, /Crédito/);
+  assert.equal((await filesCommand({ action: "read", path: path.join(dir, "foto.png"), folders })).binary, true);
+  const hits = (await filesCommand({ action: "search", path: dir, query: "crédito", folders })).hits;
+  assert.deepEqual(hits.map((h) => h.line), [2]);
+  const byName = (await filesCommand({ action: "search", path: dir, query: "credito", folders })).hits;
+  assert.equal(path.basename(byName[0].path), "credito.txt");
+  assert.match((await filesCommand({ action: "search", path: dir, query: "", folders })).error, /procurar/);
+  assert.match((await filesCommand({ action: "read", path: path.join(dir, "nada.md"), folders })).error, /não existe/);
+  assert.equal((await filesCommand({ action: "list", path: os.tmpdir(), folders })).ok, false);
+  const { rm } = await import("node:fs/promises");
+  await rm(dir, { recursive: true, force: true });
 });

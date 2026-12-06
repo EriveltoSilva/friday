@@ -43,6 +43,30 @@ static partial class Hands
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
 
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+
+    /// The window as a PNG (base64), drawn by the window itself (works behind others).
+    static string Capture(Win w)
+    {
+        RECT r; GetWindowRect(w.H, out r);
+        int width = Math.Max(1, r.R - r.L), height = Math.Max(1, r.B - r.T);
+        using (var bmp = new System.Drawing.Bitmap(width, height))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                IntPtr dc = g.GetHdc();
+                bool ok = PrintWindow(w.H, dc, 2 /* PW_RENDERFULLCONTENT */);
+                g.ReleaseHdc(dc);
+                if (!ok) g.CopyFromScreen(r.L, r.T, 0, 0, bmp.Size);
+            }
+            using (var ms = new System.IO.MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                return Convert.ToBase64String(ms.ToArray());
+            }
+        }
+    }
+
     static string Title(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
 
     static string Exe(uint pid)

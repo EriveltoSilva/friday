@@ -30,6 +30,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useApp } from "@/components/app-shell";
+import { NotificationsItem } from "@/components/notifications-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useArmed } from "@/components/ui/confirm";
 import {
@@ -123,6 +124,7 @@ export function AppSidebar() {
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <NotificationsItem />
         </SidebarMenu>
         {searching && (
           <input

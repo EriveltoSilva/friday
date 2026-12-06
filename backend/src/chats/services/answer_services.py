@@ -6,10 +6,12 @@ answer is saved when the run ends, stopped or not. A run that stops to ask for a
 confirmation saves nothing yet: it waits in the database until the user answers.
 """
 
+import datetime as dt
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
+from zoneinfo import ZoneInfo
 
 import anyio
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +22,7 @@ from src.agents.context import build_chat_context
 from src.agents.enums import RunStatus
 from src.agents.memory import extract_memories, learn_from_turns, relevant_facts
 from src.agents.models import AgentRun
-from src.agents.prompts import PERSONA
+from src.agents.prompts import DELEGATE, PERSONA, morning_note
 from src.agents.providers import missing_key, resolve_model
 from src.agents.repositories import PersonaRepository, RunRepository
 from src.agents.runtime import DEFAULT_TITLE
@@ -44,6 +46,9 @@ from src.core.exceptions import (
     NotFoundException,
 )
 from src.identity.models import User
+from src.identity.repositories import SettingsRepository
+from src.identity.schemas import SettingsResponse
+from src.jobs.repositories import morning
 from src.projects.repositories import ProjectRepository
 from src.skills.repositories import SkillRepository
 
@@ -65,6 +70,7 @@ class AnswerService:
         self.user_name = "o utilizador"
         self.intro_answers = 0  # the welcome chat: the user's answers so far (agents/intro.py)
         self.intro_over = False
+        self.area = ""  # the workspace: a project's chats share their project's folder
 
     async def _own(self, user: User, chat_id: uuid.UUID) -> Chat:
         chat = await self.chats.get_owned(chat_id, user.id)
@@ -83,6 +89,7 @@ class AnswerService:
         self, chat: Chat, user: User, messages: list[Message], question: str
     ) -> tuple[str, list[dict]]:
         self.user_name = user.full_name
+        self.area = f"projects/{chat.project_id}" if chat.project_id else ""
         persona = await PersonaRepository(self.db).active()
         project = (
             await ProjectRepository(self.db).get_owned(chat.project_id, user.id)
@@ -102,6 +109,10 @@ class AnswerService:
             facts=[f.content for f in facts],
             skills=await SkillRepository(self.db).index(self.settings, user.id),
         )
+        prefs = SettingsResponse.model_validate(await SettingsRepository(self.db).data(user.id))
+        system += DELEGATE[prefs.delegate]
+        if prefs.morning_brief and chat.kind == "chat":
+            system += await self._morning(user)
         if chat.kind == "intro":
             answers = [m for m in messages if m.role == MessageRole.USER]
             self.intro_answers = len(answers)
@@ -110,6 +121,15 @@ class AnswerService:
             system += intro.note(n, user.full_name)
             self.intro_over = n >= intro.QUESTIONS
         return system, history
+
+    async def _morning(self, user: User) -> str:
+        """The brief, on the day's first question only (and only with something to say)."""
+        tz = ZoneInfo(self.settings.timezone)
+        start = dt.datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        if await self.chats.questions_since(user.id, start) != 1:
+            return ""
+        unread, today = await morning(self.db, user.id, start, start + dt.timedelta(days=1))
+        return morning_note(unread, today) if unread or today else ""
 
     async def _close_waiting(self, chat: Chat) -> None:
         """A new question while a tool waits for a yes: that answer ends here, saying the
@@ -229,7 +249,12 @@ class AnswerService:
         approve: bool | None = None,
     ) -> AsyncIterator[dict]:
         ctx = ToolContext(
-            self.settings, user_id, chat_id, run_id=run.id, no_tools=self.intro_answers > 0
+            self.settings,
+            user_id,
+            chat_id,
+            run_id=run.id,
+            no_tools=self.intro_answers > 0,
+            area=self.area,
         )
         start = time.monotonic()
         ended = False

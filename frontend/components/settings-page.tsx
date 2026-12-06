@@ -4,7 +4,8 @@
  * My settings: how the voice works (Gemini Live, the local classic voice,
  * or Live with the classic one when it fails), the wake word (desktop only,
  * off unless I turn it on) and whether the BAIO proposes procedures it
- * learned, for me to validate. Every change is saved right away.
+ * learned, for me to validate; background agents, routines and connections
+ * (settings-work.tsx). Every change is saved right away.
  */
 
 import { useEffect, useState } from "react";
@@ -12,6 +13,8 @@ import { useEffect, useState } from "react";
 import { field, PageFrame } from "@/components/page-frame";
 import { api, patch, type UserSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Section, Toggle } from "@/components/settings-parts";
+import { WorkSettings } from "@/components/settings-work";
 import { Button } from "@/components/ui/button";
 import { lastError } from "@shared/errors.ts";
 
@@ -110,6 +113,8 @@ export function SettingsPage() {
               onChange={(learn_skills) => void change({ learn_skills })}
             />
           </Section>
+
+          <WorkSettings settings={settings} change={change} />
         </div>
       )}
     </PageFrame>
@@ -137,53 +142,6 @@ function CopyLastError() {
             ? "Não houve erros."
             : "Sem chaves, emails nem números de conta."}
       </span>
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-sm font-medium">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Toggle({
-  label,
-  detail,
-  checked,
-  onChange,
-}: {
-  label: string;
-  detail: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start gap-4">
-      <div className="flex-1">
-        <div className="text-sm">{label}</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{detail}</div>
-      </div>
-      <button
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className={cn(
-          "relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors",
-          checked ? "bg-brand" : "bg-muted-foreground/30",
-        )}
-      >
-        <span
-          className={cn(
-            "absolute top-0.5 left-0.5 size-4 rounded-full bg-background transition-transform",
-            checked && "translate-x-4",
-          )}
-        />
-      </button>
     </div>
   );
 }

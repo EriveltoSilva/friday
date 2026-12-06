@@ -4,6 +4,7 @@
 //   baio-hands windows                 -> {"ok":true,"windows":[{id,title,app,pid}]}
 //   baio-hands ui   <json>             {window, extra}   -> controls, numbered
 //   baio-hands act  <json>             {window, steps, confirmed, extra}
+//   baio-hands capture <json>          {window, extra}   -> {png: base64}
 //   baio-hands --self-test             the pure checks (CI)
 //
 // The result is one JSON line on stdout; progress (for the overlay) are lines that start
@@ -190,6 +191,16 @@ static partial class Hands
                     string off = HandsOff(w.App, w.Title);
                     if (off != null) Fail("não leio " + off + ": é uma das aplicações em que nunca toco", null);
                     Out(Ui(w));
+                    break;
+                }
+                case "capture":
+                {
+                    Win w = Resolve(Str(input, "window"));
+                    if (w == null) Fail("não encontrei a janela «" + Str(input, "window") + "»", null);
+                    string off = HandsOff(w.App, w.Title);
+                    if (off != null) Fail("não capturo " + off + ": é uma das aplicações em que nunca toco", null);
+                    var cap = Info(w);
+                    Out(new Dictionary<string, object> { { "ok", true }, { "window", cap }, { "png", Capture(w) } });
                     break;
                 }
                 case "act":

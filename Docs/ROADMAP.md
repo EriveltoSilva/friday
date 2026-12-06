@@ -10,14 +10,14 @@ controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
 ## Fundações
 
 - [x] Repositório: `backend/` (FastAPI), `frontend/` (Next), `desktop/` (Electron), `Docs/`
-- [x] Backend por módulos (`core`, `auth`, `identity`, `chats`, `projects`, `agents`, `memories`, `skills`, `devices`, `voice`, `stage`) com rotas → serviços → repositórios
+- [x] Backend por módulos (`core`, `auth`, `identity`, `chats`, `projects`, `agents`, `memories`, `skills`, `devices`, `connections`, `jobs`, `voice`, `stage`) com rotas → serviços → repositórios
 - [x] API em `/api/v1`, documentação em `/api/v1/docs`, erros sempre `{"detail"}`
 - [x] SQLAlchemy async, um único PostgreSQL, migrações Alembic aplicadas no arranque, tabelas `tbl_*`
 - [x] Testes contra PostgreSQL real, modelo falso, cobertura ≥ 95%, verificação de ciclos de imports
 - [x] CI do backend (GitHub Actions: formato, lint, testes)
 - [x] CI do frontend e do desktop (lint, tsc, build)
 - [ ] Observabilidade: traces por execução do agente (OpenTelemetry), custo por utilizador e por direção
-- [ ] Worker com a tabela `jobs` (`FOR UPDATE SKIP LOCKED`) em vez das tarefas em segundo plano do FastAPI
+- [x] Worker com a tabela `jobs` (`FOR UPDATE SKIP LOCKED`): agentes em segundo plano e tarefas agendadas (`src/jobs/`, J11/J13); os resumos e a memória ainda usam as tarefas do FastAPI
 
 ## Fase 1 · Piloto web (núcleo)
 
@@ -89,7 +89,7 @@ controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
 - [x] Skills: procedimentos versionados, aprendidos (validados pelo utilizador) ou escritos; os da organização aprovados e assinados pelo administrador; instalar de GitHub/skills.sh
 - [ ] Documentos .docx/.xlsx/.pptx gerados na nuvem (detalhe na fase 4)
 - [ ] Email e calendário via Microsoft Graph
-- [ ] Rotinas estilo heartbeat (`routines`) e notificações
+- [x] Rotinas e notificações: tarefas agendadas feitas por um agente no servidor, notificações, resumo da manhã (J13)
 - [ ] Gate B: metas do piloto
 
 ## Fase 3 · Controlo do computador e gestos
@@ -103,8 +103,9 @@ controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
 ## Fase 4 · Artefactos e documentos
 
 O que o agente faz e o utilizador vê, edita e leva, na web e no desktop. O Jarvis do Eric não tem nada disto
-(só gera HTML/CSV e mostra markdown); o resto do trabalho em segundo plano está no
-[ROADMAP-JARVIS](ROADMAP-JARVIS.md), J10 a J14. Ainda não é para implementar.
+(só gera HTML/CSV e mostra markdown). O trabalho em segundo plano, as páginas verificadas com pré-visualização
+isolada e a descarga dos ficheiros (um a um ou em ZIP) já estão feitos: [ROADMAP-JARVIS](ROADMAP-JARVIS.md),
+J10 a J14. O resto desta fase ainda não é para implementar.
 
 **Office (no servidor, bibliotecas livres)**
 - [ ] Word: criar (`python-docx`: títulos, tabelas, estilos da marca) e analisar (texto, tabelas, comentários,

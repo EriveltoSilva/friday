@@ -18,7 +18,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { AgentsPanel } from "@/components/agents-panel";
 import { Answer, ConfirmCard, ProgressCard, VoiceMark } from "@/components/answer";
+import { ChatFiles } from "@/components/chat-files";
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
 import { Markdown } from "@/components/markdown";
@@ -31,6 +33,7 @@ import { rememberError } from "@shared/errors.ts";
 import type { ClassicEvent } from "@shared/voice/classic.ts";
 import { useVoice } from "@/hooks/use-voice";
 import {
+  type Agent,
   type AnswerEvent,
   ApiError,
   api,
@@ -192,6 +195,27 @@ export function ChatRoom() {
       }
     };
   }, [send]);
+
+  // a background agent ended or stopped to ask: the backend posts the news in this
+  // conversation at its next calm moment; load it, and the voice says it
+  const streamingRef = useRef(false);
+  useEffect(() => {
+    streamingRef.current = streaming;
+  }, [streaming]);
+  const onAgent = useCallback(
+    (a: Agent) => {
+      if (voiceStatus === "on" && (a.status === "done" || a.status === "waiting" || a.status === "failed"))
+        note(
+          a.status === "waiting"
+            ? `O agente «${a.title}» precisa do sim do utilizador para: ${a.pending?.label ?? "uma ação"}. Diz-lho numa frase.`
+            : `O agente «${a.title}» ${a.status === "done" ? "acabou" : "falhou"}: diz-lho numa frase; o relatório está no ecrã.`,
+        );
+      window.setTimeout(() => {
+        if (!streamingRef.current) void api<Message[]>(`/chats/${id}/messages`).then(setMessages, () => {});
+      }, 3_000);
+    },
+    [id, note, voiceStatus],
+  );
 
   const retry = useCallback(() => {
     // the last answer goes away; the new one takes its place
@@ -368,6 +392,8 @@ export function ChatRoom() {
               </div>
             </div>
           )}
+          <ChatFiles chatId={id} version={messages?.length ?? 0} />
+          <AgentsPanel chatId={id} version={messages?.length ?? 0} onChange={onAgent} />
           <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
           <Composer
             voice={voice}

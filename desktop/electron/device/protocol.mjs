@@ -43,6 +43,9 @@ export async function dispatch(msg, deps) {
         deps.overlay.end();
       }
     } else if (cmd === "file") result = await deps.file(args);
+    else if (cmd === "files") result = await deps.files(args);
+    else if (cmd === "open") result = await deps.open(args);
+    else if (cmd === "capture") result = await deps.run("capture", args, opts);
     else if (cmd === "guide") {
       const seen = await deps.run("ui", { window: args.window }, opts);
       if (seen.ok === false) result = seen;

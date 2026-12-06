@@ -14,7 +14,9 @@ window under each click (desktop/electron/device/helper.cs). A risky click runs 
 with `confirmed`, which only the user's yes sets (ToolContext.confirmed).
 """
 
+import base64
 import re
+import time
 
 from src.agents.enums import Risk
 from src.agents.policy import Verdict
@@ -158,6 +160,55 @@ async def pc_file(ctx: ToolContext, args: dict) -> dict:
     )  # fmt: skip
 
 
+async def pc_files(ctx: ToolContext, args: dict) -> dict:
+    folders = await _folders(ctx)
+    if not folders:
+        return {"error": "ainda não há pastas autorizadas: escolhe-as nas Definições do PC"}
+    action = str(args.get("action", "list"))
+    if action not in ("list", "read", "search"):
+        return {"error": "a ação é list, read ou search"}
+    path = str(args.get("path", "")) or folders[0]
+    if not any(_norm(path) == _norm(f) for f in folders) and not inside(path, folders):
+        return {"error": "só vejo ficheiros dentro das pastas autorizadas"}
+    sent = {"action": action, "path": path, "query": str(args.get("query", "")), "folders": folders}
+    return await _ask(ctx, "files", sent, 30)
+
+
+async def pc_open(ctx: ToolContext, args: dict) -> dict:
+    target = str(args.get("target", "")).strip()
+    if re.match(r"^https?://", target, re.IGNORECASE):
+        return await _ask(ctx, "open", {"target": target}, 15)
+    folders = await _folders(ctx)
+    if not inside(target, folders):
+        return {"error": "só abro endereços web ou ficheiros das pastas autorizadas"}
+    if re.search(r"\.(exe|bat|cmd|ps1|vbs|js|msi|lnk|scr|com|hta|reg)$", target, re.IGNORECASE):
+        return {"error": "não abro programas nem scripts"}
+    return await _ask(ctx, "open", {"target": target, "folders": folders}, 15)
+
+
+async def pc_screenshot(ctx: ToolContext, args: dict) -> dict:
+    from src.agents import workspace
+
+    window = str(args.get("window", ""))
+    if refused := _refused(window, ctx):
+        return refused
+    answer = await _ask(
+        ctx, "capture", {"window": window, "extra": ctx.settings.hands_off_extra}, 30
+    )
+    png = answer.pop("png", None)
+    if "error" in answer or not isinstance(png, str):
+        return answer if "error" in answer else {"error": "o PC não mandou a imagem"}
+    folder = workspace.area_dir(ctx.settings, ctx.user_id, ctx.workspace())
+    name = workspace.save_bytes(
+        folder, f"capturas/janela-{int(time.time())}.png", base64.b64decode(png)
+    )
+    return {
+        **answer,
+        "saved": name,
+        "note": "guardada na pasta de trabalho; o utilizador pode vê-la",
+    }
+
+
 WINDOW = {"type": "string", "description": "a janela: o título (ou parte) ou a aplicação"}
 STEP_HELP = (
     "Cada passo é um objeto com `do`: click_text {text} (um botão/ligação pelo texto), "
@@ -168,6 +219,53 @@ STEP_HELP = (
 )
 
 TOOLS = [
+    Tool(
+        name="pc_files",
+        description=(
+            "Vê ficheiros no PC do utilizador, só nas pastas que ele autorizou: action list "
+            "(o que há numa pasta), read (o texto de um ficheiro) ou search (procurar pelo nome "
+            "ou texto, com query). path: caminho completo do Windows."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "read", "search"]},
+                "path": {"type": "string"},
+                "query": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        risk=Risk.READ,
+        run=pc_files,
+        label=lambda a: f"A ver {a.get('path') or 'as pastas autorizadas'} no teu PC",
+    ),
+    Tool(
+        name="pc_open",
+        description=(
+            "Abre no PC do utilizador um endereço web (no browser) ou um ficheiro das pastas "
+            "autorizadas (no programa dele). Nunca programas nem scripts."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"target": {"type": "string"}},
+            "required": ["target"],
+        },
+        risk=Risk.WRITE,
+        run=pc_open,
+        label=lambda a: f"Abri {a.get('target', '')} no teu PC",
+    ),
+    Tool(
+        name="pc_screenshot",
+        description=(
+            "Tira uma captura de uma janela do PC (nunca das aplicações proibidas) e guarda-a na "
+            "pasta de trabalho, para o utilizador ver; usa pc_look para ler o que a janela tem."
+        ),
+        parameters={"type": "object", "properties": {"window": WINDOW}, "required": ["window"]},
+        risk=Risk.READ,
+        run=pc_screenshot,
+        label=lambda a: f"Captura de «{a.get('window', '')}»",
+        slow=True,
+    ),
     Tool(
         name="pc_windows",
         description=(

@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.agents.routes import admin_router as persona_admin_router
 from src.auth.routes import router as auth_router
 from src.chats.routes import router as chats_router
+from src.connections.routes import router as connections_router
 from src.core.config import get_settings
 from src.core.database import migrate
 from src.core.database.seeds import ensure_admin
@@ -21,6 +22,7 @@ from src.core.exceptions.handlers import register_exception_handlers
 from src.devices.routes import router as devices_router
 from src.identity.routes import admin_router as users_admin_router
 from src.identity.routes import settings_router
+from src.jobs.routes import router as jobs_router
 from src.memories.routes import router as memories_router
 from src.projects.routes import router as projects_router
 from src.skills.routes import admin_router as skills_admin_router
@@ -38,9 +40,14 @@ async def lifespan(app: FastAPI):
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(migrate)
     await ensure_admin(settings)
-    sweeper = asyncio.create_task(_learn_quietly(settings))
+    tasks = [asyncio.create_task(_learn_quietly(settings))]
+    if settings.worker_enabled:  # background agents and scheduled jobs (src/jobs/queue.py)
+        from src.jobs import queue
+
+        tasks.append(asyncio.create_task(queue.worker(settings)))
     yield
-    sweeper.cancel()
+    for task in tasks:
+        task.cancel()
 
 
 async def _learn_quietly(settings) -> None:
@@ -86,6 +93,8 @@ for router in [
     persona_admin_router,
     voice_router,
     devices_router,
+    connections_router,
+    jobs_router,
     stage_router,
     files_router,
     desktop_router,

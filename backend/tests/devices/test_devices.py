@@ -277,3 +277,53 @@ async def test_the_pc_tools(settings, client):
 
     await fake.close()
     await asyncio.wait_for(task, 2)
+
+
+async def test_pc_files_open_and_screenshot(settings, client, tmp_path):
+    import base64
+
+    auth = await signup(client)
+    _, token = await pair(client, auth)
+    user_id = (await services.authenticate(token))[1]
+    s = settings.model_copy(update={"workspace_dir": tmp_path / "ws"})
+    ctx = ToolContext(settings=s, user_id=user_id, chat_id=uuid.uuid4())
+    seen = []
+
+    def answer(cmd, args):
+        seen.append((cmd, args))
+        if cmd == "capture" and args["window"] == "vazia":
+            yield {"ok": True, "window": "vazia"}
+        elif cmd == "capture":
+            yield {"ok": True, "window": "Bloco de notas", "png": base64.b64encode(b"PNG").decode()}
+        elif cmd == "files":
+            yield {"ok": True, "files": [{"path": "a.txt"}]}
+        else:
+            yield {"ok": True, "opened": args["target"]}
+
+    fake = FakePC(answer)
+    task = asyncio.create_task(routes.connect(fake, token=token))
+    await until(lambda: hub.online(user_id))
+
+    assert "pastas autorizadas" in (await pc_tools.pc_files(ctx, {"action": "list"}))["error"]
+    await client.patch("/me/settings", headers=auth, json={"pc_folders": ["C:\\Dados"]})
+    assert (await pc_tools.pc_files(ctx, {"action": "list"}))["files"] == [{"path": "a.txt"}]
+    assert seen[-1][1]["path"] == "C:\\Dados"
+    assert "list, read" in (await pc_tools.pc_files(ctx, {"action": "x"}))["error"]
+    outside = {"action": "read", "path": "C:\\Windows\\a.txt"}
+    assert "dentro das pastas" in (await pc_tools.pc_files(ctx, outside))["error"]
+    found = await pc_tools.pc_files(ctx, {"action": "search", "path": "C:\\Dados\\x", "query": "q"})
+    assert found["files"] and seen[-1][1]["query"] == "q"
+
+    assert (await pc_tools.pc_open(ctx, {"target": "https://bancobai.ao"}))["opened"]
+    assert (await pc_tools.pc_open(ctx, {"target": "C:\\Dados\\r.pdf"}))["opened"]
+    assert "programas" in (await pc_tools.pc_open(ctx, {"target": "C:\\Dados\\x.exe"}))["error"]
+    assert "endereços web" in (await pc_tools.pc_open(ctx, {"target": "C:\\Win\\a.pdf"}))["error"]
+
+    shot = await pc_tools.pc_screenshot(ctx, {"window": "Bloco de notas"})
+    assert shot["saved"].startswith("capturas/janela-") and "png" not in shot
+    assert "nunca toco" in (await pc_tools.pc_screenshot(ctx, {"window": "PowerShell"}))["error"]
+    assert "imagem" in (await pc_tools.pc_screenshot(ctx, {"window": "vazia"}))["error"]
+    assert TOOLS["pc_files"].label({}) == "A ver as pastas autorizadas no teu PC"
+
+    await fake.close()
+    await asyncio.wait_for(task, 2)

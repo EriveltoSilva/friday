@@ -103,6 +103,38 @@ class Settings(BaseSettings):
     tts_voice: str = "pt_PT-tugão-medium"  # a Piper voice, downloaded on first use
     voice_models_dir: Path = Path("data/voices")
 
+    # ---------------------------------------------------------------- the agent's work (J10-J14)
+    # Each user's files on this server (a folder per conversation, project or agent).
+    workspace_dir: Path = Path("data/workspace")
+    workspace_quota_mb: int = 200  # per user
+    # web_fetch: public pages only, at most this many bytes
+    web_fetch_max_bytes: int = 2_000_000
+    # run_command: in a throwaway container (docker), without network unless allowed
+    sandbox_image: str = "python:3.12-slim"
+    sandbox_timeout_s: int = 120
+    sandbox_memory: str = "1g"
+    sandbox_cpus: str = "1"
+    sandbox_network: bool = False
+    # Background agents (src/jobs): the worker in this process, and the limits
+    worker_enabled: bool = True
+    worker_poll_s: float = 2.0
+    worker_concurrency: int = 3  # agents running at once in this process
+    agents_per_user: int = 3  # running at once for one user
+    background_max_steps: int = 40  # a background agent's limits (a chat answer has agent_max_*)
+    background_max_seconds: float = 900
+    background_max_tokens: int = 600_000
+    # the administrator's models for the crew (jobs/crew.py), by member or by kind of work
+    # (chat, code, research, pc): {"builder": "deepseek-chat", "research": "gemini-2.5-flash"}
+    crew_models: dict[str, str] = {}
+    timezone: str = "Africa/Luanda"  # scheduled jobs' hours are this clock's
+    # The builder's coding engine (run_builder): Claude Code or Codex when installed, as the
+    # user chooses (agents/engines.py). This sets the server's own instead, used on "auto":
+    # e.g. 'claude -p {task} --output-format text'; empty: only the installed ones
+    builder_command: str = ""
+    builder_timeout_s: int = 900
+    # MCP connections: remote https servers; http and this machine only for development
+    mcp_allow_local: bool = False
+
     # ---------------------------------------------------------------- the stage (local PC)
     # Folders of markdown notes (an Obsidian vault works as-is).
     notes: list[NotesFolder] = []

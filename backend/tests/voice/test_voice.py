@@ -108,16 +108,13 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
     await client.put("/admin/persona", headers=auth, json=persona)
     await client.post("/voice/web-token", headers=auth, json={})
     names = [d["name"] for d in seen["tools"][0]["function_declarations"]]
-    assert names == [
-        "end_conversation",
-        "search_history",
-        "remember",
-        "use_skill",
-        "pc_windows",
-        "pc_look",
-        "pc_act",
-        "pc_guide",
-    ]  # no forget
+    from src.agents.enums import Risk
+    from src.agents.tools import TOOLS
+
+    voiced = [t.name for t in TOOLS.values() if t.voice and t.risk != Risk.IRREVERSIBLE]
+    assert names == ["end_conversation", *voiced]
+    assert names[1:4] == ["search_history", "remember", "use_skill"]
+    assert "forget" not in names and "write_file" not in names
     remember = seen["tools"][0]["function_declarations"][2]
     assert remember["parameters"]["type"] == "OBJECT"
     assert "Sê breve." in seen["system_instruction"]
@@ -187,7 +184,8 @@ async def test_web_voice_shares_the_text_context(settings, client, agent, monkey
     ).json()["id"]
 
     r = await client.post("/voice/web-token", headers=auth, json={"chat_id": chat_id})
-    assert r.json()["slow"] == ["search_history", "pc_look", "pc_act"]
+    assert {"search_history", "pc_look", "pc_act", "pc_screenshot"} <= set(r.json()["slow"])
+    assert "web_search" in r.json()["slow"]
     instruction = seen["system_instruction"]
     assert VOICE_GUIDANCE in instruction
     assert "## Procedimentos que conheces" in instruction and "relatorio-semanal" in instruction

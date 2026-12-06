@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { AgentsDock } from "@/components/agents/AgentsDock";
 import { FirstRun } from "@/components/settings/FirstRun";
 import { Settings } from "@/components/settings/Settings";
 import { type BootStatus, StageEngine } from "@/lib/stage/engine";
@@ -145,6 +146,12 @@ export default function Stage() {
       {settingsOpen && engine && <Settings talk={engine.talk} onClose={() => setSettingsOpen(false)} />}
       {!settingsOpen && status.phase === "ready" && <FirstRun onSettings={() => setSettingsOpen(true)} />}
 
+      {status.phase === "ready" && (
+        <AgentsDock
+          onToast={(message) => setToast({ id: Date.now(), message, ms: 4000 })}
+          onNote={(text) => engine?.talk.note(text)}
+        />
+      )}
       <p className="stage-hint">{HINT}</p>
       <div ref={debugRef} className="stage-debug" hidden />
       {toast && (

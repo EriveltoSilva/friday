@@ -97,3 +97,18 @@ class ChatModelResponse(BaseModel):
     description: str
     available: bool  # its provider's key is set on the server
     default: bool  # what a conversation uses until it chooses
+
+
+class EngineResponse(BaseModel):
+    """An agent for complex tasks (agents/engines.py): usable only when installed."""
+
+    id: str
+    name: str
+    installed: bool
+
+
+class WorkspaceFileSummary(BaseModel):
+    """A file in the conversation's work folder (what the agent wrote there)."""
+
+    path: str
+    bytes: int

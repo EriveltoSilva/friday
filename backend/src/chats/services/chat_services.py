@@ -4,11 +4,12 @@ and stopping the agent."""
 import hashlib
 import logging
 import uuid
+from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents import intro, runs, runtime
+from src.agents import engines, intro, runs, runtime, workspace
 from src.agents.enums import RunStatus
 from src.agents.memory import learn_from_turns
 from src.agents.providers import MODELS, has_key, model_name, provider_of
@@ -22,11 +23,13 @@ from src.chats.schemas import (
     ChatQuery,
     ChatResponse,
     CreateChatRequest,
+    EngineResponse,
     MessageResponse,
     PatchChatRequest,
     PendingConfirmation,
     SaveVoiceTurnRequest,
     VoiceTurnResponse,
+    WorkspaceFileSummary,
 )
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession, get_sessionmaker, utcnow
@@ -60,6 +63,21 @@ class ChatService:
             raise BadRequestException(f"modelo desconhecido: {model}")
         if not has_key(self.settings, provider_of(self.settings, model)):
             raise BadRequestException(f"o modelo {model} não está disponível neste servidor")
+
+    def _folder(self, user: User, chat: Chat) -> Path:
+        area = f"projects/{chat.project_id}" if chat.project_id else f"chats/{chat.id}"
+        return workspace.area_dir(self.settings, user.id, area)
+
+    async def files(self, user: User, chat_id: uuid.UUID) -> list[WorkspaceFileSummary]:
+        folder = self._folder(user, await self.own(user, chat_id))
+        return [WorkspaceFileSummary(**f) for f in workspace.list_files(folder)]
+
+    async def file(self, user: User, chat_id: uuid.UUID, path: str) -> Path:
+        folder = self._folder(user, await self.own(user, chat_id))
+        try:
+            return workspace.file_path(folder, path)
+        except workspace.WorkspaceError as e:
+            raise NotFoundException(str(e)) from e
 
     # ---------------------------------------------------------------- conversations
 
@@ -117,6 +135,9 @@ class ChatService:
     async def list_messages(self, user: User, chat_id: uuid.UUID) -> list[MessageResponse]:
         chat = await self.own(user, chat_id)
         return [MessageResponse.model_validate(m) for m in await self.chats.messages(chat.id)]
+
+    def list_engines(self) -> list[EngineResponse]:
+        return [EngineResponse(**e) for e in engines.listed(self.settings)]
 
     def list_models(self) -> list[ChatModelResponse]:
         default = model_name(self.settings)
