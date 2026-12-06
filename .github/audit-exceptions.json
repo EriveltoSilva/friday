@@ -1,0 +1,8 @@
+[
+  {
+    "where": "desktop",
+    "package": "tar",
+    "until": "2027-03-01",
+    "why": "Só no build: o electron-builder (26.18, o mais recente) empacota com tar 7, que não tem correção; não vai dentro da app instalada (npm audit --omit=dev limpo). Rever quando o electron-builder passar a tar 8."
+  }
+]

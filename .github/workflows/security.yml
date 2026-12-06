@@ -1,0 +1,50 @@
+name: security
+
+# Static analysis of the backend and known vulnerabilities in every dependency (backend,
+# web, desktop). Findings that can't be fixed yet go to .github/audit-exceptions.json with
+# a date: past it, this fails again. Also weekly: new advisories come out for old code.
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "frontend/package*.json"
+      - "desktop/package*.json"
+      - ".github/workflows/security.yml"
+      - ".github/scripts/audit.py"
+      - ".github/audit-exceptions.json"
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  bandit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # high severity and high confidence fail the build; the rest is in the log
+      - run: uvx bandit -r backend/src -lll -iii
+
+  python-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv export --locked --no-dev --no-hashes --no-emit-project --all-extras > "$RUNNER_TEMP/req.txt"
+        working-directory: backend
+      - run: uv tool install pip-audit
+      - run: python3 .github/scripts/audit.py python "$RUNNER_TEMP/req.txt"
+
+  npm-deps:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [frontend, desktop]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 .github/scripts/audit.py npm ${{ matrix.app }}
