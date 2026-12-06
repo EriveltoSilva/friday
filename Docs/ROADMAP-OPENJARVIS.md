@@ -15,7 +15,7 @@ Complementa o [ROADMAP](ROADMAP.md) principal e o [ROADMAP-JARVIS](complet/ROADM
 >
 > O Jarvis do Eric continua AGPL: dele, só ideias.
 
-**O OpenJarvis é para uma pessoa num PC.** O BAIO é multiutilizador, num servidor do banco, com web e desktop. Por
+**O OpenJarvis é para uma pessoa num PC.** O BAIO é multiutilizador, num ambiente de trabalho empresarial, com web e desktop. Por
 isso, tudo o que vem de lá passa pelas nossas regras:
 - tudo é por utilizador;
 - as chaves dos serviços ficam seladas no servidor;
@@ -38,14 +38,32 @@ temos, e cresce a cada fase seguinte. Marca `[x]` quando um item fica implementa
   - o **MCP é livre**: o utilizador liga-se a qualquer servidor, na internet ou dentro do banco, por https ou
     http. A única recusa é o serviço de metadados da nuvem (endereços link-local como `169.254.169.254`), que
     nunca é um MCP e entrega as credenciais da própria máquina. A verificação corre em cada chamada.
-- [ ] Mais padrões de segredos no `core/redact.py`: chaves AWS (`AKIA…`), blocos `-----BEGIN … PRIVATE KEY-----`,
-      URLs de bases de dados com password (`postgres://u:p@…`), `sk-ant-…`, `ghp_…`, `xox[bp]-…`. Um teste por padrão.
-- [ ] Lista de ficheiros que o contentor do `run_command` e dos motores nunca monta: `*.pem`, `*.p12`, `*.pfx`,
-      `.ssh/`, `.docker/config.json`, `.env`.
-- [ ] Limite por utilizador e por ferramenta (token bucket), contra agentes descontrolados e recolha em massa por
-      `web_fetch`/MCP. Fica em Postgres para valer entre processos.
-- [ ] CI de segurança: Bandit (falha com severidade alta), `uv` audit / `pip-audit`, `npm audit` na web e no
-      desktop; exceções com data de fim.
+- [x] Mais padrões de segredos no `core/redact.py`: chaves AWS (`AKIA…`, `aws_secret_access_key=`), chaves
+      privadas PEM (inteiras ou cortadas), passwords dentro de endereços (`postgres://u:p@…`, `redis://:p@…`),
+      tokens do GitHub e GitLab (`github_pat_`, `glpat-`), além dos que já havia (`sk-ant-…`, `ghp_…`, `xoxb-…`).
+      Um teste por padrão, e texto normal que não pode ser tocado (`tests/core/test_redact.py`).
+- [x] **O que os contentores e o agente de código nunca recebem:**
+  - no servidor, o contentor do `run_command` e dos motores só monta uma área do espaço de trabalho de um
+    utilizador, pelo caminho real (uma ligação simbólica não leva para fora). Nunca o espaço de trabalho inteiro,
+    os ficheiros todos de um utilizador, nem nada do servidor (`.env`, chaves, outros utilizadores):
+    `sandbox.mountable`;
+  - no PC, não se pode autorizar o disco inteiro, a pasta pessoal, o sistema, nem onde ficam chaves (`.ssh`,
+    `.aws`, `.gnupg`, `.azure`, `.kube`, `.docker`, `AppData`, `gcloud`). As Definições recusam, e a app do
+    desktop volta a verificar sobre o caminho real, também dentro de uma pasta boa.
+- [x] **Limite por utilizador e por ferramenta**, por minuto e por hora, contra agentes descontrolados e recolha
+      em massa por `web_fetch`/MCP:
+  - contado a partir da auditoria (`tbl_tool_calls`), por isso vale entre processos e workers;
+  - os valores por omissão vêm das definições (`BAIO_TOOL_RATE_PER_MINUTE`, `_PER_HOUR`, `BAIO_TOOL_RATES`);
+  - o administrador muda-os para um utilizador na página de administração (Utilizadores → Ferramentas). Só o que
+    mudou fica na base de dados (`tbl_tool_limits`), e quem não tem alterações segue as definições, também
+    quando estas mudam. "Repor o padrão" volta a segui-las;
+  - também na voz.
+- [x] **CI de segurança** (`.github/workflows/security.yml`, também todas as segundas-feiras):
+  - Bandit (falha com severidade e confiança altas);
+  - `pip-audit` sobre o `uv.lock`;
+  - `npm audit` (alta e crítica) na web e no desktop;
+  - exceções com data de fim em `.github/audit-exceptions.json`: passada a data, volta a falhar. Hoje há uma, o
+    `tar` do `electron-builder`, que só é usado no build e não vai na app.
 
 ## O1 · Agente mais robusto
 
