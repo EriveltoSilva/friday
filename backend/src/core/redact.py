@@ -7,7 +7,7 @@ details" or sent to a side model (memory, skills).
 
 import re
 
-_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+SECRETS: list[tuple[re.Pattern[str], str]] = [
     # a private key, whole (or cut off): first, before its lines look like anything else
     (
         re.compile(
@@ -30,10 +30,13 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1[...]",
     ),
+]
+PERSONAL: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[email]"),
     # 8+ digits, maybe split by spaces, dots or dashes: accounts, cards, IBAN, NIF, phones
     (re.compile(r"\b(?:AO\d{2}[\s.-]?)?\d(?:[\s.-]?\d){7,}\b"), "[número]"),
 ]
+_PATTERNS = SECRETS + PERSONAL  # secrets first: a key may hold what looks like a number
 
 # tool arguments whose value is typed or file text: the audit keeps only how long it was
 TEXT_ARGS = {"text", "content", "body", "steps", "fact", "message", "password", "value"}

@@ -104,6 +104,7 @@ TOOLS = [
     ),
     Tool(
         name="agent_report",
+        external=True,
         budget=6,  # asked again and again while waiting: a few looks are enough
         description="O relatório e os ficheiros de um agente (ou como vai, se ainda trabalha).",
         parameters={"type": "object", "properties": {"agent": AGENT}, "required": ["agent"]},

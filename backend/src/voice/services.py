@@ -23,7 +23,7 @@ from src.agents.enums import Channel
 from src.agents.memory import relevant_facts
 from src.agents.prompts import voice_persona
 from src.agents.repositories import PersonaRepository
-from src.agents.tools import ToolContext, gemini_live_declarations, slow_tools
+from src.agents.tools import ToolContext, available, gemini_live_declarations, slow_tools
 from src.chats.repositories import ChatRepository
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
@@ -116,11 +116,12 @@ class VoiceService:
         shared, context = await self._shared(user, chat_id)
         instruction = prompts.stage_instruction(self.settings, shared, context)
         stage = {d["name"] for d in STAGE_TOOLS}
-        agent = [d for d in gemini_live_declarations() if d["name"] not in stage]
+        hidden = await available.hidden(user.id)
+        agent = [d for d in gemini_live_declarations(hidden) if d["name"] not in stage]
         tools = [{"function_declarations": [*STAGE_TOOLS, *agent, voice.DECLARATION]}]
         config = live_config(self.settings, instruction, tools, await self.voice_of(user))
         token = await make_token(self.settings, config)
-        token.slow = [n for n in slow_tools() if n not in stage]
+        token.slow = [n for n in slow_tools() if n not in stage and n not in hidden]
         return token
 
     def voices(self) -> list[LiveVoiceSummary]:
@@ -167,11 +168,12 @@ class VoiceService:
         of the text agent, run here (POST /voice/tools)."""
         shared, context = await self._shared(user, chat_id)
         instruction = prompts.web_instruction(shared, context)
-        declarations = [END_CONVERSATION, *gemini_live_declarations(), voice.DECLARATION]
+        hidden = await available.hidden(user.id)
+        declarations = [END_CONVERSATION, *gemini_live_declarations(hidden), voice.DECLARATION]
         tools = [{"function_declarations": declarations}, {"google_search": {}}]
         config = live_config(self.settings, instruction, tools, await self.voice_of(user))
         token = await make_token(self.settings, config)
-        token.slow = slow_tools()
+        token.slow = [n for n in slow_tools() if n not in hidden]
         return token
 
     async def transcribe(self, audio: bytes) -> TranscriptionResponse:
@@ -186,7 +188,9 @@ class VoiceService:
     async def _ctx(self, user: User, chat_id: uuid.UUID | None) -> ToolContext:
         if chat_id and not await self.chats.get_owned(chat_id, user.id):
             raise NotFoundException("conversa não encontrada")
-        return ToolContext(self.settings, user.id, chat_id, Channel.VOICE)
+        return ToolContext(
+            self.settings, user.id, chat_id, Channel.VOICE, hidden=await available.hidden(user.id)
+        )
 
     async def run_tool(self, user: User, body: RunVoiceToolRequest) -> VoiceToolResponse:
         """A tool the voice model asked for (web or stage): run and recorded here, like

@@ -12,13 +12,17 @@ from src.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class DailyBrief(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """What mattered in one user's day, by sections (each item with its origin), as written
-    and as said. Asking again the same day gives this one; "atualiza" makes it again."""
+    and as said. Asking again the same day gives this one; "atualiza" makes it again.
+    `kind`: the morning's (day) or the end of the day's (evening: done, for tomorrow)."""
 
     __tablename__ = "tbl_daily_briefs"
-    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_tbl_daily_briefs_user_day"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", "kind", name="uq_tbl_daily_briefs_user_day_kind"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tbl_users.id", ondelete="CASCADE"))
     day: Mapped[dt.date] = mapped_column(Date)  # in the user's timezone
+    kind: Mapped[str] = mapped_column(String(16), default="day", server_default="day")
     status: Mapped[str] = mapped_column(String(16), default="ready")  # making | ready
     sections: Mapped[list] = mapped_column(JSONB, default=list)  # [{key, title, items, error}]
     text: Mapped[str] = mapped_column(Text, default="")  # written (markdown)

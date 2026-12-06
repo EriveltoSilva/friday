@@ -22,12 +22,14 @@ class UserSummary(UserResponse):
     """A user as the administrator sees them."""
 
     is_active: bool
+    department: str = ""
     created_at: dt.datetime
 
 
 class PatchUserRequest(BaseModel):
     role: UserRole | None = None
     is_active: bool | None = None
+    department: str | None = Field(None, max_length=128)
 
 
 VoiceMode = Literal["live", "classic", "auto"]
@@ -61,9 +63,9 @@ class CrewChoice(BaseModel):
     effort: Effort | None = None
 
 
-# the brief's sections, in their default order (src/brief/sources.py); agenda, email, tasks
-# and messages arrive with the work connectors (ROADMAP-OPENJARVIS O3, O4)
-BRIEF_SECTIONS = ("attention", "baio", "reminders", "weather", "news")
+# the brief's sections, in their default order (src/brief/sources.py); agenda, inbox and
+# tasks come from the connected accounts (src/connectors), when there are any
+BRIEF_SECTIONS = ("agenda", "attention", "inbox", "tasks", "baio", "reminders", "weather", "news")
 HOUR = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
@@ -78,12 +80,30 @@ class BriefSettings(BaseModel):
     timezone: str = Field("", max_length=64)  # "" = the server's (BAIO_TIMEZONE)
     sections: list[str] = Field(default_factory=lambda: list(BRIEF_SECTIONS), max_length=12)
     city: str = Field("", max_length=80)  # the weather's
+    country: str = Field("AO", pattern=r"^[A-Z]{2}$")  # the public holidays'
     interests: list[Annotated[str, Field(min_length=2, max_length=40)]] = Field(
         default_factory=list, max_length=8
     )  # the news'
     spoken: bool = True  # also the spoken form (the voice reads it)
     call_me: str = Field("", max_length=40)  # "" = the first name
     on_first_chat: bool = False  # the day's first conversation starts from it
+    on_unlock: bool = False  # desktop: told on the first opening or unlocking of the day
+    evening: bool = False  # the end of the day: what got done, what moves to tomorrow
+    evening_at: str = Field("18:00", pattern=HOUR)
+    alerts: bool = True  # during the day: a meeting soon, an important email, an agent done
+    quiet_from: str = Field("20:00", pattern=HOUR)  # "não incomodar": no toasts, no voice
+    quiet_to: str = Field("08:00", pattern=HOUR)  # (still listed in the notifications)
+
+    def quiet(self, local: dt.datetime) -> bool:
+        """Is this local time inside the quiet hours (or are the alerts off)?"""
+        if not self.alerts:
+            return True
+        now = local.strftime("%H:%M")
+        if self.quiet_from == self.quiet_to:
+            return False
+        if self.quiet_from < self.quiet_to:
+            return self.quiet_from <= now < self.quiet_to
+        return now >= self.quiet_from or now < self.quiet_to
 
     @field_validator("sections")
     @classmethod
@@ -124,9 +144,16 @@ class SettingsResponse(BaseModel):
     delegate: Literal["ask", "auto"] = "ask"
     crew: dict[str, CrewChoice] = Field(default_factory=dict)  # scout, builder... (jobs/crew.py)
     brief: BriefSettings = Field(default_factory=BriefSettings)
+    # procedures switched off on O meu agente (by slug): the agent doesn't see them
+    skills_off: list[Annotated[str, Field(max_length=48)]] = Field(
+        default_factory=list, max_length=200
+    )
     # the agent for complex tasks (agents/engines.py): whichever is installed, one, or none
     engine: Engine = "auto"
     engine_where: EngineWhere = "auto"  # on the PC (desktop app), the server, or the PC first
+    # desktop only: the Ollama model on the user's PC the desktop's conversations use
+    # (providers/pc.py, "pc:<name>"); "" = the server's models
+    local_model: str = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -189,8 +216,10 @@ class PatchSettingsRequest(BaseModel):
         None, max_length=10
     )
     brief: BriefSettings | None = None  # replaced whole
+    skills_off: list[Annotated[str, Field(max_length=48)]] | None = Field(None, max_length=200)
     engine: Engine | None = None
     engine_where: EngineWhere | None = None
+    local_model: str | None = Field(None, pattern=r"^([\w.:/-]{1,80})?$")
 
     @field_validator("pc_folders")
     @classmethod

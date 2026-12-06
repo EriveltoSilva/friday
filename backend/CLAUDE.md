@@ -31,6 +31,7 @@ uv run alembic check          # do the models match the migrations?
 uv run task format            # ruff format + fix
 uv run task check             # format-check, lint, tests with coverage: the CI gate
 uv run task doctor            # is it ready? the /health/ready checks as JSON (exit 1 on a failure)
+uv run task evals             # the regression questions on the default model (--model, --only)
 ```
 
 ## Architecture
@@ -47,6 +48,7 @@ backend/
 │   │   ├── exceptions/      AppException and subclasses; handlers.py
 │   │   ├── security.py      passwords, JWT, CurrentUser
 │   │   ├── redact.py        redact(text), redact_args(args): keys, tokens, emails, long numbers
+│   │   ├── search.py        fuse(rankings, weights): weighted reciprocal rank fusion (k=60)
 │   │   └── filesystem.py    safe_join, resolve, find_places (paths on this computer)
 │   ├── auth/                signup, login, me, password            /auth/*
 │   ├── identity/            users, roles, settings                  /admin/users/*, /me/settings
@@ -54,6 +56,8 @@ backend/
 │   │                        the facts), kept per day; activity; reminders; Open-Meteo
 │   │                        /me/brief*, /me/activity, /me/reminders/*
 │   ├── chats/               conversations and messages, streaming   /chats/*
+│   │                        channels/: Telegram, WhatsApp, Slack, Discord, webhook, Teams,
+│   │                        email; others.py: Google Chat, SMS  /channels/*
 │   ├── projects/            conversations grouped, with instructions /projects/*
 │   ├── agents/              the agent: providers, tools, the loop, runs, memory,
 │   │                        the persona (versioned)                 /admin/persona/*
@@ -63,6 +67,9 @@ backend/
 │   ├── devices/             PCs paired with a user, their WebSocket /devices/*
 │   │                        (hub.py: the protocol; safety.py: apps never touched, risky clicks)
 │   ├── connections/         the user's apps through MCP (keys sealed) /connections/*
+│   ├── connectors/          the user's accounts (Microsoft 365, Google…): OAuth, sync in the
+│   │                        worker with a cursor, the personal index (RRF)   /connectors/*
+│   │                        (http.transport: swapped for a fake in tests)
 │   ├── jobs/                the worker (tbl_jobs, FOR UPDATE SKIP LOCKED) and what it runs:
 │   │                        background agents (crew.py, runner.py, news.py), scheduled jobs
 │   │                        (schedule.py), notifications   /agents/*, /scheduled-jobs/*, /notifications
@@ -103,7 +110,7 @@ desktop) share.
 
 | File | What |
 |---|---|
-| `providers/` | one module per model provider (`stream`, `complete`); which one answers |
+| `providers/` | one module per model provider (`stream`, `complete`); which one answers. `openai_compat.py` (DeepSeek, `local.py`: the bank's server as `local:<id>`, `pc.py`: the Ollama of the user's PC as `pc:<name>`, through devices/hub, never a cloud fallback) |
 | `prompts.py` | the persona and the prompts of small jobs (titles, summaries) |
 | `context.py` | pure functions that build what the model sees from a conversation |
 | `runtime.py` | `stream_answer`, `complete`, `embed`, `make_title`, `summarize` |
@@ -113,15 +120,22 @@ desktop) share.
 | `voice.py` | the tools a voice asks for: the same as text, and the same confirmations (a click, or the yes the client heard) |
 | `compact.py` | a long run's context kept small: old results cut, repeats pointed at, then summarised once |
 | `policy.py` | the verdict before every tool: safe, ask (confirmation), block |
+| `dataflow.py` | tool results' labels (pessoal, segredo, externo); sensitive values followed by fingerprint: a secret never leaves through web/agents/MCP, personal data asks |
 | `filters.py` | what the model streams but the user never sees |
 | `limits.py` | providers out of quota/credit/down (`tbl_provider_limits`) and the fallback model |
-| `runs.py` | one run at a time per conversation (queue, cancel, reject), the tool audit |
-| `memory.py` | facts about the user: the relevant ones for an answer, the extraction after it |
+| `routing.py` | a conversation with no model of its own: the simple or the strong model, by plain rules |
+| `usage.py` | every model call's tokens, time and cost (`tbl_model_usage`): written by the loop and `runtime.complete` |
+| `runs.py` | one run at a time per conversation (queue, cancel, reject), the tool audit; a run's end sets its outcome and duration |
+| `audit.py` | the tamper-evident chain (`tbl_audit_log`): every ended run and tool call as a digest, HMAC-sealed over the previous link (`AUDIT_KEY`); `verify` |
+| `quality.py` | the admin's Qualidade tab: per tool and per model stats, 👍/👎, runs as timelines (redacted), the audit check |
+| `discovery.py` | once a night: tool sequences repeated in good runs become proposals the user validates |
+| `evals.py` | `uv run task evals`: `evals/regression.json` asked to a model (first step only), compared with the last time |
+| `memory.py` | facts about the user: the relevant ones for an answer (weighted RRF, trusted only), the extraction after it and when a conversation goes quiet; a fact learned after an external tool is untrusted |
 | `workspace.py` | each user's files on the server: an area per chat, project or background agent, with a quota; `find` (by name, across all areas: `open_file`, served by `GET /me/files`) |
 | `web.py` | `web_fetch` for any model: public addresses only (every redirect checked), the page's text |
 | `sandbox.py` | `run_command` in a throwaway container (no network, limits) and the command classifier |
 | `pages.py` | `check_page`: a complete page, nothing loaded from outside, before it is delivered |
-| `models.py` | `Persona` (versioned), `AgentRun`, `ToolCall` |
+| `models.py` | `Persona` (versioned), `AgentRun`, `ToolCall`, `ModelUsage`, `AuditEntry` |
 
 It never imports a domain's services; domains call it (`src/jobs/runner.py` drives the same
 loop for background agents, with `ToolContext.allowed`, `area` and `inbox`). `learning.py` proposes procedures

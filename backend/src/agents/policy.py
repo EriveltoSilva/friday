@@ -1,6 +1,6 @@
 """May the agent run this tool call? Every call gets a verdict before it runs.
 
-    decide(tool, args, channel) -> Verdict(level, reason, unskippable)
+    decide(tool, args, channel, label, flow) -> Verdict(level, reason, unskippable, show)
 
     safe   runs at once
     ask    waits for the user's explicit yes (the card; by voice, a yes the client heard)
@@ -8,7 +8,9 @@
 
 `unskippable` marks the confirmations no setting may ever turn off: actions named
 with a verb that sends, deletes, pays, moves money or speaks for the user. Later
-tools (email, calendar, MCP) can read freely, but their actions always ask.
+tools (email, calendar, MCP) can read freely, but their actions always ask. And data
+on its way out (dataflow.py): a secret never leaves, personal data asks (`show`: the
+reason goes on the confirmation card).
 
 The rules are tried in order; the first that decides wins. Each rule has its own
 case in tests/agents/test_policy.py.
@@ -28,6 +30,7 @@ class Verdict:
     level: Level
     reason: str = ""
     unskippable: bool = False
+    show: bool = False  # the reason is said on the confirmation card
 
 
 # verbs of actions that leave the user's hands (pt and en), in tool names and labels
@@ -52,8 +55,11 @@ def _text(args: dict) -> str:
     return " ".join(str(v) for v in args.values())
 
 
-def decide(tool, args: dict, channel: Channel = Channel.TEXT, label: str = "") -> Verdict:
-    """`tool` is a tools.Tool or None (the model asked for one that doesn't exist)."""
+def decide(
+    tool, args: dict, channel: Channel = Channel.TEXT, label: str = "", flow: dict | None = None
+) -> Verdict:
+    """`tool` is a tools.Tool or None (the model asked for one that doesn't exist);
+    `flow` the run's fingerprints of sensitive values (dataflow.note)."""
     if tool is None:
         return Verdict("block", "essa ferramenta não existe")
     if not isinstance(args, dict) or "_invalid" in args:
@@ -65,6 +71,10 @@ def decide(tool, args: dict, channel: Channel = Channel.TEXT, label: str = "") -
         )
     if INJECTION.search(_text(args)):
         return Verdict("block", "os argumentos tentam contornar as regras")
+    from src.agents import dataflow  # here: dataflow uses Verdict
+
+    if verdict := dataflow.check(tool, args, flow):
+        return verdict
     if tool.policy and (verdict := tool.policy(args)):
         return verdict
     action = bool(ACTION_VERBS.search(_words(tool.name)) or ACTION_VERBS.search(label))

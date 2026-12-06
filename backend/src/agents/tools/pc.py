@@ -221,6 +221,7 @@ STEP_HELP = (
 TOOLS = [
     Tool(
         name="pc_files",
+        external=True,
         description=(
             "Vê ficheiros no PC do utilizador, só nas pastas que ele autorizou: action list "
             "(o que há numa pasta), read (o texto de um ficheiro) ou search (procurar pelo nome "
@@ -256,6 +257,7 @@ TOOLS = [
     ),
     Tool(
         name="pc_screenshot",
+        external=True,
         budget=6,  # asked again and again while waiting: a few looks are enough
         description=(
             "Tira uma captura de uma janela do PC (nunca das aplicações proibidas) e guarda-a na "
@@ -280,6 +282,7 @@ TOOLS = [
     ),
     Tool(
         name="pc_look",
+        external=True,
         budget=6,  # asked again and again while waiting: a few looks are enough
         description=(
             "Lê uma janela do PC: os controlos numerados (botões, campos, listas) com o texto "
@@ -335,6 +338,7 @@ TOOLS = [
     ),
     Tool(
         name="pc_file",
+        external=True,
         description=(
             "Escreve, move ou apaga um ficheiro no PC do utilizador, só dentro das pastas que "
             "ele autorizou (caminhos completos do Windows). Pede sempre o sim."

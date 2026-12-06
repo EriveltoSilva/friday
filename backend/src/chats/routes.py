@@ -12,6 +12,7 @@ POST   /chats/{id}/messages {content, if_busy?}   ask
 POST   /chats/{id}/retry    {if_busy?}            answer the last question again
 POST   /chats/{id}/tool-calls/{call_id}/confirm {approve}   yes or no to an irreversible tool
        ...these three stream server-sent events: delta, tool, confirm, error, done
+POST   /chats/{id}/messages/{message_id}/rating {rating: -1|0|1}   👍/👎 on an answer
 POST   /chats/{id}/cancel           stop the agent (what it wrote so far is kept)
 POST   /chats/{id}/voice    {user, assistant}
        save a turn of a voice conversation (its transcription) -> {messages, title}
@@ -40,6 +41,7 @@ from src.chats.schemas import (
     EnginesResponse,
     MessageResponse,
     PatchChatRequest,
+    RateMessageRequest,
     RetryAnswerRequest,
     SaveVoiceTurnRequest,
     SendMessageRequest,
@@ -114,7 +116,7 @@ async def list_chats(
 
 @router.get("/models")
 async def list_models(user: CurrentUser, service: Service) -> list[ChatModelResponse]:
-    return service.list_models()
+    return await service.list_models()
 
 
 @router.get("/engines")
@@ -169,6 +171,17 @@ async def list_messages(
     chat_id: uuid.UUID, user: CurrentUser, service: Service
 ) -> list[MessageResponse]:
     return await service.list_messages(user, chat_id)
+
+
+@router.post("/{chat_id}/messages/{message_id}/rating")
+async def rate_message(
+    chat_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: RateMessageRequest,
+    user: CurrentUser,
+    service: Service,
+) -> MessageResponse:
+    return await service.rate(user, chat_id, message_id, body)
 
 
 @router.post("/{chat_id}/messages")

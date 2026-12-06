@@ -12,12 +12,18 @@ import {
   AlertTriangle,
   Bell,
   Bot,
+  CalendarDays,
+  CheckCheck,
   CloudSun,
   ExternalLink,
   Hourglass,
+  ListTodo,
+  Mail,
+  Moon,
   Newspaper,
   RefreshCw,
   Square,
+  Sunrise,
   Volume2,
 } from "lucide-react";
 import Link from "next/link";
@@ -44,6 +50,12 @@ const ICONS: Record<BriefSectionKey, React.ComponentType<{ className?: string }>
   reminders: Bell,
   weather: CloudSun,
   news: Newspaper,
+  agenda: CalendarDays,
+  inbox: Mail,
+  tasks: ListTodo,
+  done: CheckCheck,
+  tomorrow: Moon,
+  first: Sunrise,
 };
 
 interface Summary {
@@ -106,7 +118,21 @@ export function TodayPage() {
               {speaking ? "Parar" : "Ouvir o resumo"}
             </Button>
           )}
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void load("/me/brief?refresh=true")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => void load(brief?.kind === "evening" ? "/me/brief" : "/me/brief/evening")}
+          >
+            {brief?.kind === "evening" ? <Sunrise className="size-4" /> : <Moon className="size-4" />}
+            {brief?.kind === "evening" ? "Resumo da manhã" : "Fecho do dia"}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => void load(brief?.kind === "evening" ? "/me/brief/evening?refresh=true" : "/me/brief?refresh=true")}
+          >
             <RefreshCw className={cn("size-4", busy && "animate-spin")} />
             Atualizar
           </Button>
@@ -165,7 +191,7 @@ export function TodayPage() {
   );
 }
 
-function SectionCard({ section }: { section: BriefSection }) {
+export function SectionCard({ section }: { section: BriefSection }) {
   const Icon = ICONS[section.key] ?? Bot;
   return (
     <section className="rounded-xl border border-border p-4">

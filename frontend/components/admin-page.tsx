@@ -2,14 +2,17 @@
 
 /**
  * Administration (administrators only; the backend checks it too):
- * the users (role, active, how often each may run each tool) and the persona with the organisation's rules,
- * versioned: every save is a new version, and any version can be made active.
+ * the users (role, department, active, how often each may run each tool), the persona with the organisation's
+ * rules, versioned: every save is a new version, and any version can be made active; the procedures; and what
+ * the models cost (Uso); how well the agent does, every run, and the audit chain checked (Qualidade).
  */
 
 import { useEffect, useState } from "react";
 
 import { AdminLimits } from "@/components/admin-limits";
+import { AdminQuality } from "@/components/admin-quality";
 import { AdminSkills } from "@/components/admin-skills";
+import { AdminUsage } from "@/components/admin-usage";
 import { useApp } from "@/components/app-shell";
 import { field, PageFrame } from "@/components/page-frame";
 import { Button } from "@/components/ui/button";
@@ -18,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 export function AdminPage() {
   const { session } = useApp();
-  const [tab, setTab] = useState<"users" | "persona" | "skills">("users");
+  const [tab, setTab] = useState<"users" | "persona" | "skills" | "usage" | "quality">("users");
 
   if (session.role !== "admin")
     return (
@@ -35,6 +38,8 @@ export function AdminPage() {
             ["users", "Utilizadores"],
             ["persona", "Persona e regras"],
             ["skills", "Procedimentos"],
+            ["usage", "Uso"],
+            ["quality", "Qualidade"],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -49,7 +54,17 @@ export function AdminPage() {
           </button>
         ))}
       </div>
-      {tab === "users" ? <Users me={session.userId} /> : tab === "persona" ? <PersonaEditor /> : <AdminSkills />}
+      {tab === "users" ? (
+        <Users me={session.userId} />
+      ) : tab === "persona" ? (
+        <PersonaEditor />
+      ) : tab === "skills" ? (
+        <AdminSkills />
+      ) : tab === "usage" ? (
+        <AdminUsage />
+      ) : (
+        <AdminQuality />
+      )}
     </PageFrame>
   );
 }
@@ -63,7 +78,7 @@ function Users({ me }: { me: string }) {
     api<UserSummary[]>("/admin/users").then(setUsers, (e) => setError(String(e.message ?? e)));
   }, []);
 
-  async function change(user: UserSummary, body: Partial<Pick<UserSummary, "role" | "is_active">>) {
+  async function change(user: UserSummary, body: Partial<Pick<UserSummary, "role" | "is_active" | "department">>) {
     setError("");
     try {
       const saved = await patch<UserSummary>(`/admin/users/${user.id}`, body);
@@ -82,6 +97,7 @@ function Users({ me }: { me: string }) {
             <tr>
               <th className="px-4 py-2 font-normal">Utilizador</th>
               <th className="px-4 py-2 font-normal">Papel</th>
+              <th className="px-4 py-2 font-normal">Departamento</th>
               <th className="px-4 py-2 font-normal">Ativo</th>
               <th className="px-4 py-2 font-normal">Limites</th>
             </tr>
@@ -105,6 +121,16 @@ function Users({ me }: { me: string }) {
                     <option value="user">Utilizador</option>
                     <option value="admin">Administrador</option>
                   </select>
+                </td>
+                <td className="px-4 py-2.5">
+                  <input
+                    className="w-36 rounded-md border border-input bg-transparent px-2 py-1 text-sm"
+                    defaultValue={u.department}
+                    maxLength={128}
+                    placeholder="ex.: DSI"
+                    aria-label={`Departamento de ${u.full_name}`}
+                    onBlur={(e) => e.target.value.trim() !== u.department && void change(u, { department: e.target.value })}
+                  />
                 </td>
                 <td className="px-4 py-2.5">
                   <input

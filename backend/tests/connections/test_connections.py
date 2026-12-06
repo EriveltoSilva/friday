@@ -124,13 +124,20 @@ async def test_connect_read_act_remove(settings, client, mcp_url):
     ctx = ToolContext(s, uuid.UUID(user_id), None)
     run = lambda tool_name, **a: TOOLS[tool_name].run(ctx, a)  # noqa: E731
 
-    added = await run("add_connection", name="Tarefas", url=mcp_url, key="tok_1")
-    names = [t["name"] for t in added["tools"]]
-    assert names == ["listar_tarefas", "criar_tarefa", "falhar"]  # the trap was dropped
-    assert "já há" in (await run("add_connection", name="tarefas", url=mcp_url))["error"]
-    assert "nome" in (await run("add_connection", name="Ta refas!", url=mcp_url))["error"]
-    bad = await run("add_connection", name="morto", url="http://127.0.0.1:9/mcp")
-    assert "não consegui falar" in bad["error"]
+    # only the user adds one, on O meu agente (the agent has no tool for it)
+    assert "add_connection" not in TOOLS and "remove_connection" not in TOOLS
+    r = await client.post(
+        "/connections", headers=auth, json={"name": "Tarefas", "url": mcp_url, "key": "tok_1"}
+    )
+    assert r.status_code == 201, r.text
+    assert [t["name"] for t in r.json()["tools"]] == ["listar_tarefas", "criar_tarefa", "falhar"]
+    again = {"name": "tarefas", "url": mcp_url}
+    assert "já há" in (await client.post("/connections", headers=auth, json=again)).text
+    bad_name = {"name": "Ta refas!", "url": mcp_url}
+    assert "nome" in (await client.post("/connections", headers=auth, json=bad_name)).text
+    dead = {"name": "morto", "url": "http://127.0.0.1:9/mcp"}
+    r = await client.post("/connections", headers=auth, json=dead)
+    assert r.status_code == 400 and "não consegui falar" in r.text
 
     tools = (await run("connection_tools", name="tarefas"))["tools"]
     assert tools[0]["read_only"] is True and tools[1]["read_only"] is False
@@ -153,11 +160,7 @@ async def test_connect_read_act_remove(settings, client, mcp_url):
     # acting always asks; reading never does
     assert decide(TOOLS["use_connection"], {"name": "t", "tool": "x"}).unskippable
     assert decide(TOOLS["read_connection"], {"name": "t", "tool": "x"}).level == "safe"
-    assert decide(TOOLS["add_connection"], {"name": "t", "url": "u"}).level == "ask"
     assert (await TOOLS["use_connection"].prepare(ctx, {"name": "t", "tool": "x"}))[1] == "Em t: x"
-    assert (await TOOLS["add_connection"].prepare(ctx, {"name": "t", "url": "u"}))[
-        1
-    ] == "Ligar «t» (u)"
 
     # the user's page: list (the key never), switch off, remove
     listed = (await client.get("/connections", headers=auth)).json()
@@ -166,17 +169,17 @@ async def test_connect_read_act_remove(settings, client, mcp_url):
     cid = listed[0]["id"]
     r = await client.patch(f"/connections/{cid}", headers=auth, json={"enabled": False})
     assert r.json()["enabled"] is False
-    assert "desligada" in (await run("connection_tools", name="tarefas"))["error"]
+    # off: for the agent it doesn't exist (and with none on, its tools are hidden)
+    assert "nenhuma ligação" in (await run("connection_tools", name="tarefas"))["error"]
+    from src.agents.tools import available
+
+    assert "connection_tools" in await available.hidden(uuid.UUID(user_id))
     assert (
         await client.patch(f"/connections/{uuid.uuid4()}", headers=auth, json={"enabled": True})
     ).status_code == 404
 
-    assert (await run("remove_connection", name="tarefas"))["removed"] == "tarefas"
-    assert "nenhuma" in (await run("remove_connection", name="tarefas"))["error"]
-    assert (await TOOLS["remove_connection"].prepare(ctx, {"name": "t"}))[1] == "Desligar «t»"
-
-    await run("add_connection", name="outra", url=mcp_url)
-    cid = (await client.get("/connections", headers=auth)).json()[0]["id"]
+    await client.patch(f"/connections/{cid}", headers=auth, json={"enabled": True})
+    assert "connection_tools" not in await available.hidden(uuid.UUID(user_id))
     assert (await client.delete(f"/connections/{cid}", headers=auth)).status_code == 204
     assert (await client.delete(f"/connections/{cid}", headers=auth)).status_code == 404
 

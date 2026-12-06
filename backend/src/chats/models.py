@@ -1,7 +1,17 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, false, func, text
+from sqlalchemy import (
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -26,6 +36,8 @@ class Chat(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # the model chosen for this conversation (None: the default, agents.providers.model_name)
     model: Mapped[str | None] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(16), default="chat", server_default="chat")  # | intro
+    # messages (by seq) already seen by the memory pass made when the conversation went quiet
+    memory_seq: Mapped[int] = mapped_column(default=0, server_default="0")
     # Moves only when messages arrive (the list is "most recent first"), not on a
     # rename or a pin; so, unlike the mixin's, it has no onupdate.
     updated_at: Mapped[dt.datetime] = mapped_column(
@@ -69,5 +81,6 @@ class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     ms: Mapped[int | None] = mapped_column()
     # the tools used to write it: [{"name", "status", "label"}] (the full record: tbl_tool_calls)
     tool_calls: Mapped[list] = mapped_column(JSONB, default=list)
+    rating: Mapped[int | None] = mapped_column(SmallInteger)  # 👍 1, 👎 -1 (an answer)
 
     chat: Mapped[Chat] = relationship(back_populates="messages")

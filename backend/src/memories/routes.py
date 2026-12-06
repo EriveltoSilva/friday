@@ -1,6 +1,7 @@
 """GET    /me/memories                      what the BAIO knows about me (pinned first)
 POST   /me/memories {content, category?, pinned?}
-PATCH  /me/memories/{id} {content?, category?, pinned?}   pinned: always in the context
+PATCH  /me/memories/{id} {content?, category?, pinned?, trust?}   pinned: always in the
+                                         context; trust "trusted": reviewed, may be used
 DELETE /me/memories/{id}                 forget it
 DELETE /me/memories                      forget everything
 """

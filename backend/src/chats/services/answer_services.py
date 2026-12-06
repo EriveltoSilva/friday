@@ -17,7 +17,7 @@ import anyio
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.agents import errors, intro, learning, limits, loop, runs, runtime
+from src.agents import errors, intro, learning, limits, loop, routing, runs, runtime
 from src.agents.context import build_chat_context
 from src.agents.enums import RunStatus
 from src.agents.memory import extract_memories, learn_from_turns, relevant_facts
@@ -26,7 +26,7 @@ from src.agents.prompts import DELEGATE, PERSONA, brief_note, morning_note
 from src.agents.providers import missing_key, resolve_model
 from src.agents.repositories import PersonaRepository, RunRepository
 from src.agents.runtime import DEFAULT_TITLE
-from src.agents.tools import ToolContext
+from src.agents.tools import ToolContext, available
 from src.brief.repositories import BriefRepository
 from src.chats.enums import MessageRole
 from src.chats.models import Chat, Message
@@ -79,9 +79,15 @@ class AnswerService:
             raise NotFoundException("conversa não encontrada")
         return chat
 
-    async def _model(self, chat: Chat) -> str:
-        """The chat's model, or the next free one while it is out (agents/limits.py)."""
-        model = resolve_model(self.settings, chat.model)
+    async def _model(self, chat: Chat, question: str = "") -> str:
+        """The chat's model (or, with none of its own, the one the question calls for:
+        agents/routing.py), or the next free one while it is out (agents/limits.py)."""
+        routed = None
+        if not chat.model and question:
+            last = await self.chats.last_message(chat.id)
+            used = len(last.tool_calls or []) if last and last.role == MessageRole.ASSISTANT else 0
+            routed = routing.route(self.settings, question, used)
+        model = routed or resolve_model(self.settings, chat.model)
         if key := missing_key(self.settings, model):
             raise NotConfiguredException(f"falta a {key} no backend/.env")
         return await limits.pick(self.settings, model)
@@ -170,9 +176,9 @@ class AnswerService:
     ) -> AsyncIterator[dict]:
         """Save the question; return the answer's events, to stream as they come."""
         chat = await self._own(user, chat_id)
-        model = await self._model(chat)
-        await self._close_waiting(chat)
         question = body.content.strip()
+        model = await self._model(chat, question)
+        await self._close_waiting(chat)
         await learning.on_next_message(chat.id, question)  # was the last answer wrong?
         run = await runs.start(self.settings, chat.id, user.id, model, body.if_busy)
         seq = await self.chats.count_messages(chat.id)
@@ -259,6 +265,7 @@ class AnswerService:
             run_id=run.id,
             no_tools=self.intro_answers > 0,
             area=self.area,
+            hidden=await available.hidden(user_id),
         )
         start = time.monotonic()
         ended = False
@@ -312,7 +319,8 @@ class AnswerService:
                 return
             except Exception as e:
                 failure = limits.limit_from(e)
-                if not failure or len(tried) > self.settings.agent_fallbacks:
+                local = run.model.startswith("pc:")  # the PC's model: never a cloud one
+                if not failure or local or len(tried) > self.settings.agent_fallbacks:
                     raise
                 kind, until = failure
                 await limits.mark(limits.key_of(self.settings, run.model, kind), kind, until)
@@ -362,6 +370,8 @@ class AnswerService:
                 tool_calls=state["tools"],
             )
             db.add(msg)
+            await db.flush()
+            await RunRepository(db).link_answer(run.id, msg.id)
             if title_from is not None:
                 chat.title = await runtime.make_title(self.settings, title_from, state["text"])
             chat.updated_at = utcnow()

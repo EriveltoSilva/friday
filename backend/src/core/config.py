@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # Signs the login tokens. Set JWT_SECRET in .env: without it a random one is made
     # at start-up, and everyone has to log in again after every restart.
     jwt_secret: SecretStr | None = Field(None, validation_alias=_secret("JWT_SECRET"))
+    # seals the audit chain (agents/audit.py); empty: derived from JWT_SECRET. Keep it apart
+    # from the database: whoever can change both can rewrite the history.
+    audit_key: SecretStr | None = Field(None, validation_alias=_secret("AUDIT_KEY"))
     jwt_days: int = 3
     # Anyone can create an account on the login page (turn off once SSO arrives)...
     allow_signup: bool = True
@@ -69,6 +72,26 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr | None = Field(None, validation_alias=_secret("DEEPSEEK_API_KEY"))
     deepseek_model: str = "deepseek-flash"  # or deepseek-v4-pro
     deepseek_url: str = "https://api.deepseek.com"
+    # The bank's own model server, OpenAI-compatible (vLLM, LM Studio, llama.cpp, SGLang,
+    # LiteLLM): its models come from <url>/models and are offered as "local:<id>".
+    local_llm_url: str = ""  # e.g. http://127.0.0.1:8001/v1 (empty: none)
+    local_llm_key: SecretStr | None = Field(None, validation_alias=_secret("LOCAL_LLM_KEY"))
+    # Routing by complexity (agents/routing.py): a conversation with no model of its own
+    # goes to `simple` for a short question and to `strong` for work of many steps. Both
+    # empty (or one without its key): always the default model.
+    route_simple_model: str = ""
+    route_strong_model: str = ""
+    # USD per million tokens, [in, out], by model id (agents/usage.py). A model not here
+    # costs 0 (the bank's own and the PC's).
+    model_prices: dict[str, list[float]] = {
+        "deepseek-flash": [0.27, 1.10],
+        "deepseek-v4-pro": [0.55, 2.19],
+        "gemini-3.8-flash": [0.30, 2.50],
+    }
+    # monthly budgets in USD (0: none): every user, and by department (the admin's Uso tab
+    # warns at 80% and over)
+    usage_user_budget: float = 0
+    usage_department_budgets: dict[str, float] = {}
     # How much of a conversation the model gets per answer.
     # Limits of one run of the agent (one answer, tools included).
     agent_max_steps: int = 8  # model calls: each round of tool calls is one more
@@ -96,10 +119,73 @@ class Settings(BaseSettings):
     chat_fold_after: int = 40  # more unsummarised messages than this: fold the old ones
     chat_keep_recent: int = 20  # ...keeping this many as they are
 
+    # ---------------------------------------------------------------- connectors (src/connectors)
+    # The web app's address as the user's browser sees it: the OAuth sign-in comes back to
+    # <public_url>/api/connectors/oauth/callback (the web app proxies /api to this server).
+    public_url: str = "http://localhost:3000"
+    # The OAuth app registrations, one per service, made by the administrator (Entra ID,
+    # Google Cloud...): BAIO_OAUTH_CLIENTS='{"microsoft": {"id": "...", "secret": "...",
+    # "tenant": "organizations"}, "google": {"id": "...", "secret": "..."}}'. Which
+    # connectors each user connects is theirs to choose.
+    oauth_clients: dict[str, dict[str, str]] = Field(
+        default_factory=dict, validation_alias=_secret("OAUTH_CLIENTS")
+    )
+    connector_sync_minutes: int = 15  # how often each connected source is read again
+    connector_pages_per_run: int = 20  # pages read in one job; the rest in the next one
+
+    # ---------------------------------------------------------------- channels (src/chats/channels)
+    # Talking to the BAIO outside the app. Each one is on when its keys are set; each user
+    # links their own account with a pairing code (O meu agente → Canais).
+    # Teams (Bot Framework): the bot's app registration; its messaging endpoint is
+    # <public_url>/api/channels/teams/messages. Tenant "botframework.com" = multi-tenant.
+    teams_app_id: str = ""
+    teams_app_password: str = Field("", validation_alias=_secret("TEAMS_APP_PASSWORD"))
+    teams_tenant: str = "botframework.com"
+    # Telegram: the bot (BotFather) and the secret of its webhook
+    # (<public_url>/api/channels/telegram/webhook, setWebhook with secret_token)
+    telegram_bot_token: str = Field("", validation_alias=_secret("TELEGRAM_BOT_TOKEN"))
+    telegram_bot_name: str = ""  # @name, said to the user when pairing
+    telegram_secret: str = Field("", validation_alias=_secret("TELEGRAM_SECRET"))
+    # WhatsApp Cloud API: the number's id, its token, the app's secret (signatures) and the
+    # webhook's verify token (<public_url>/api/channels/whatsapp/webhook)
+    whatsapp_phone_id: str = ""
+    whatsapp_number: str = ""  # +244..., said to the user when pairing
+    whatsapp_token: str = Field("", validation_alias=_secret("WHATSAPP_TOKEN"))
+    whatsapp_app_secret: str = Field("", validation_alias=_secret("WHATSAPP_APP_SECRET"))
+    whatsapp_verify_token: str = Field("", validation_alias=_secret("WHATSAPP_VERIFY_TOKEN"))
+    # Slack: the BAIO's Slack app (bot token xoxb-, with chat:write, im:history,
+    # app_mentions:read, files:read) and its signing secret; Events API request URL:
+    # <public_url>/api/channels/slack/events (events: message.im, app_mention)
+    slack_bot_token: str = Field("", validation_alias=_secret("SLACK_BOT_TOKEN"))
+    slack_signing_secret: str = Field("", validation_alias=_secret("SLACK_SIGNING_SECRET"))
+    # Discord: the application (id, public key) and its bot; Interactions endpoint URL:
+    # <public_url>/api/channels/discord/interactions. The /baio command is registered on start.
+    discord_app_id: str = ""
+    discord_public_key: str = ""
+    discord_bot_token: str = Field("", validation_alias=_secret("DISCORD_BOT_TOKEN"))
+    # Email: the BAIO's own mailbox, read by IMAP and answered by SMTP
+    # BAIO_CHANNEL_EMAIL='{"address": "baio@banco.ao", "imap_host": "...", "smtp_host": "...",
+    # "smtp_port": 587, "user": "...", "password": "..."}'
+    channel_email: dict = Field(default_factory=dict, validation_alias=_secret("CHANNEL_EMAIL"))
+    channel_tick_s: float = 60.0  # how often the mailbox is read and notices are delivered
+    # The other channels (chats/channels/others.py), each a JSON object:
+    # Google Chat (an HTTP app; <public_url>/api/channels/google-chat/events): the project
+    # number (the token's audience) and the service account that writes back
+    #   GOOGLE_CHAT='{"project_number": "123", "service_account": {...the JSON key...}}'
+    google_chat: dict = Field(default_factory=dict, validation_alias=_secret("GOOGLE_CHAT"))
+    # SMS by Twilio (<public_url>/api/channels/sms/webhook; "url" if it is reached elsewhere)
+    #   SMS_TWILIO='{"account_sid": "AC...", "auth_token": "...", "from": "+244..."}'
+    sms_twilio: dict = Field(default_factory=dict, validation_alias=_secret("SMS_TWILIO"))
+
     # ---------------------------------------------------------------- memory
     # Facts about each user, extracted after every answer (Docs/PRD.md, "Memória").
     memory_enabled: bool = True
     memory_context_chars: int = 2_000  # facts sent with each question
+    # a conversation quiet for this long, with this many new questions, gets one more
+    # memory pass over all of them (agents/memory.py idle_sweep)
+    memory_idle_min: int = 30
+    memory_idle_turns: int = 6
+    discovery_hour: int = 2  # procedures found across runs, once a night at this hour (-1: never)
     # Gemini embeddings (768 dimensions); without GEMINI_API_KEY, memory falls back to text search.
     embedding_model: str = "gemini-embedding-001"
 

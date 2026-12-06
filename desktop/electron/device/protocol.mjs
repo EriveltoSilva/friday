@@ -47,6 +47,8 @@ export async function dispatch(msg, deps) {
     else if (cmd === "open") result = await deps.open(args);
     else if (cmd === "engines") result = await deps.engines();
     else if (cmd === "engine") result = await deps.engine(args, opts);
+    // the local model: its pieces of text go back as progress, never to the overlay
+    else if (cmd === "llm") result = await deps.llm(args, { signal: controller.signal, onProgress: (ev) => deps.send({ id, ev }) });
     else if (cmd === "capture") result = await deps.run("capture", args, opts);
     else if (cmd === "guide") {
       const seen = await deps.run("ui", { window: args.window }, opts);

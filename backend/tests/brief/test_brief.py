@@ -32,7 +32,8 @@ async def seed(client, **brief) -> tuple[dict, uuid.UUID, uuid.UUID]:
     prefs = {"city": "Luanda", "interests": ["banca"], **brief}
     await client.patch("/me/settings", headers=auth, json={"brief": prefs})
     now = utcnow()
-    later_today = dt.datetime.now(LUANDA).replace(hour=23, minute=50)
+    # the day's last minute: still "later today" when the tests run late in the evening
+    later_today = dt.datetime.now(LUANDA).replace(hour=23, minute=59, second=59)
     async with get_sessionmaker()() as db:
 
         def agent(title, status, **kw):
@@ -69,7 +70,7 @@ async def seed(client, **brief) -> tuple[dict, uuid.UUID, uuid.UUID]:
                     title="Câmbios",
                     prompt="x",
                     kind="scout",
-                    repeat={"every": "day", "at": "23:50"},
+                    repeat={"every": "day", "at": "23:59"},
                     next_run_at=later_today,
                 ),
                 Reminder(user_id=user_id, text="Ligar ao Rui", due_at=later_today),
@@ -124,7 +125,7 @@ async def test_the_brief_by_sections(settings, client, monkeypatch):
         "«Relatório» terminou",
         "Agendado: «Câmbios»",
     ]  # not the one from three days ago
-    assert [(i["title"], i["when"]) for i in by["reminders"]] == [("Ligar ao Rui", "23:50")]
+    assert [(i["title"], i["when"]) for i in by["reminders"]] == [("Ligar ao Rui", "23:59")]
     assert by["weather"][1]["important"] and "chuva provável" in by["weather"][1]["detail"]
     assert by["news"][0]["detail"] == "Banca: juros descem."
     assert by["news"][1]["action"]["target"] == "https://j.ao/1"
@@ -224,7 +225,7 @@ async def test_a_point_in_full(settings, client, monkeypatch):
         "Pedir o BI" in (await item(ids["Procedimento por validar: Abrir conta"])).json()["steps"]
     )
     job = (await item(ids["Câmbios"])).json()
-    assert job["repeat"]["at"] == "23:50" and job["last_run"] is None
+    assert job["repeat"]["at"] == "23:59" and job["last_run"] is None
     assert (await item(ids["Ligar ao Rui"])).json()["done"] is False
     assert (await item("weather:today")).json()["place"] == "Luanda, Angola"
     assert (await item("news:1")).status_code == 404  # no brief yet today
@@ -364,7 +365,7 @@ async def test_a_failed_scheduled_brief_is_logged(settings, client, monkeypatch)
 
     await seed(client, enabled=True, at="00:00", days=[0, 1, 2, 3, 4, 5, 6])
 
-    async def broken(settings, user_id):
+    async def broken(settings, user_id, kind="day"):
         raise RuntimeError("x")
 
     monkeypatch.setattr(services, "make_for", broken)
@@ -376,8 +377,8 @@ async def test_a_failed_scheduled_brief_is_logged(settings, client, monkeypatch)
 
 
 def test_brief_settings_are_checked():
-    with pytest.raises(ValueError, match="secções desconhecidas: agenda"):
-        BriefSettings(sections=["agenda"])
+    with pytest.raises(ValueError, match="secções desconhecidas: correio"):
+        BriefSettings(sections=["correio"])
     with pytest.raises(ValueError, match="fuso horário"):
         BriefSettings(timezone="Lua/Base")
     assert BriefSettings(sections=["news", "news"], timezone="Europe/Lisbon").sections == ["news"]

@@ -119,16 +119,30 @@ export interface LocalVoice {
   speak(text: string): Promise<{ wav?: Uint8Array; error?: string; code?: string }>;
 }
 /** This PC as one of the user's devices: the agent's hands (electron/device). */
+/** "O meu agente": the connectors read on this PC (electron/connectors). */
+export interface DesktopConnectors {
+  info(): Promise<{ platform: string; host: string }>;
+  run(): Promise<{ ok: boolean; error?: string; done?: Record<string, number | string> }>;
+  connect(name: string): Promise<{ ok: boolean; error?: string; done?: Record<string, number | string> }>;
+}
+
 export interface DesktopDevice {
   status(): Promise<{ paired: boolean; status: "off" | "connecting" | "on" | "unpaired"; name: string; windows: boolean }>;
   pair(): Promise<{ ok?: true; error?: string }>;
   unpair(): Promise<{ ok: true }>;
   stop(): Promise<void>;
   chooseFolder(): Promise<string | null>;
+  ollama(): Promise<OllamaInfo>;
+}
+/** The Ollama of this PC (electron/device/ollama.mjs). */
+export interface OllamaInfo {
+  running: boolean;
+  installed: boolean;
+  models: { name: string; size: number; family: string }[];
 }
 declare global {
   interface Window {
-    jarvis?: { fs: DesktopFs; voice?: LocalVoice; device?: DesktopDevice };
+    jarvis?: { fs: DesktopFs; voice?: LocalVoice; device?: DesktopDevice; connectors?: DesktopConnectors };
   }
 }
 const desktopFs = typeof window === "undefined" ? undefined : window.jarvis?.fs;

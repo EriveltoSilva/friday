@@ -53,12 +53,15 @@ export interface Voice {
   answer: (approve: boolean) => Promise<void>;
 }
 
+/** A new notification, outside the quiet hours (notifications-menu.tsx sends it). */
+export const NOTICE_EVENT = "baio:notice";
+
 export interface PendingAction {
   id: string;
   what: string;
 }
 
-type ToolResult = { needs_confirmation?: boolean; confirm_id?: string; what?: string; error?: string; show?: ShownFile };
+type ToolResult = { needs_confirmation?: boolean; confirm_id?: string; what?: string; error?: string; show?: ShownFile; show_brief?: "day" | "evening" };
 
 interface Options {
   chatId?: string;
@@ -67,11 +70,13 @@ interface Options {
   onEnd?: (startedAt: string) => void;
   /** open_file: a file of mine on the server to show on the page. */
   onShow?: (file: ShownFile) => void;
+  /** daily_brief by voice: the brief's card is shown while it is told. */
+  onBrief?: (kind: "day" | "evening") => void;
   /** The classic voice asks the text agent through this (the page shows the answer as typed). */
   ask?: (text: string, onEvent: (e: ClassicEvent) => void) => Promise<void>;
 }
 
-export function useVoice({ chatId, onTurn, onEnd, ask, onShow }: Options = {}): Voice {
+export function useVoice({ chatId, onTurn, onEnd, ask, onShow, onBrief }: Options = {}): Voice {
   const [status, setStatus] = useState<LiveStatus>("off");
   const [state, setState] = useState<PresenceState | null>(null);
   const [captions, setCaptions] = useState({ user: "", assistant: "" });
@@ -89,8 +94,8 @@ export function useVoice({ chatId, onTurn, onEnd, ask, onShow }: Options = {}): 
   const [pending, setPending] = useState<PendingAction | null>(null);
 
   useEffect(() => {
-    options.current = { chatId, onTurn, onEnd, ask, onShow };
-  }, [chatId, onTurn, onEnd, ask, onShow]);
+    options.current = { chatId, onTurn, onEnd, ask, onShow, onBrief };
+  }, [chatId, onTurn, onEnd, ask, onShow, onBrief]);
 
   useEffect(() => {
     const shown = {
@@ -136,6 +141,7 @@ export function useVoice({ chatId, onTurn, onEnd, ask, onShow }: Options = {}): 
         const body = JSON.stringify({ name, args, chat_id: options.current.chatId ?? null, heard: said });
         const result = (await api<{ result: ToolResult }>("/voice/tools", { method: "POST", body, signal })).result;
         if (result.show) options.current.onShow?.(result.show);
+        if (result.show_brief) options.current.onBrief?.(result.show_brief);
         if (result.needs_confirmation && result.confirm_id) setPending({ id: result.confirm_id, what: result.what ?? "" });
         else if (name === "confirm_action" && !result.error?.includes("pergunta outra vez")) setPending(null);
         return result;
@@ -197,6 +203,17 @@ export function useVoice({ chatId, onTurn, onEnd, ask, onShow }: Options = {}): 
     setError("");
   }, []);
   const note = useCallback((text: string) => engine.current?.note(text), []);
+
+  // the day's alerts (a reminder, an agent done, a meeting soon) told at a calm moment
+  useEffect(() => {
+    if (status !== "on") return;
+    const tell = (e: Event) => {
+      const n = (e as CustomEvent<{ title: string; body: string }>).detail;
+      engine.current?.note(`Aviso para o utilizador, diz-lho numa frase: ${n.title}. ${n.body}`.trim());
+    };
+    window.addEventListener(NOTICE_EVENT, tell);
+    return () => window.removeEventListener(NOTICE_EVENT, tell);
+  }, [status]);
 
   // Aprovo / Nego on the card: the click is the answer; the model hears how it went
   const answer = useCallback(

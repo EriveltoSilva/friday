@@ -1,0 +1,31 @@
+# The BAIO as a systemd service (Linux): the compose stack up while the server runs.
+#   sudo cp deploy/systemd/baio.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now baio
+# Expects the repository at /opt/baio and deploy/.env filled in (mode 0600). For the bank's
+# model add the profile in BAIO_PROFILES below (vllm or ollama).
+[Unit]
+Description=BAIO (assistente do Banco BAI)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+# without deploy/.env it does not start half-configured (compose reads it, not systemd)
+AssertPathExists=/opt/baio/deploy/.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/baio
+# the bank's model: BAIO_PROFILES=vllm or ollama
+Environment=BAIO_PROFILES=
+ExecStart=/bin/sh -c 'exec docker compose -f deploy/docker-compose.yml $${BAIO_PROFILES:+--profile $$BAIO_PROFILES} up -d --build --remove-orphans'
+ExecStop=/bin/sh -c 'exec docker compose -f deploy/docker-compose.yml $${BAIO_PROFILES:+--profile $$BAIO_PROFILES} down'
+ExecReload=/bin/sh -c 'exec docker compose -f deploy/docker-compose.yml $${BAIO_PROFILES:+--profile $$BAIO_PROFILES} up -d --build --remove-orphans'
+TimeoutStartSec=900
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+
+[Install]
+WantedBy=multi-user.target

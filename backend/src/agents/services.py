@@ -1,27 +1,35 @@
-"""The persona and the organisation's rules (administrators only).
+"""The persona and the organisation's rules, the tool limits, and what the models cost
+(administrators only).
 
 Every edit is a new version, active at once; any earlier version can be made active
 again. With nothing saved, the agent uses the built-in persona (prompts.PERSONA).
 """
 
+import datetime as dt
 import uuid
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents import rates
-from src.agents.models import Persona, ToolLimit
+from src.agents.models import ModelUsage, Persona, ToolLimit
 from src.agents.prompts import PERSONA
-from src.agents.repositories import PersonaRepository, ToolLimitRepository
+from src.agents.quality import QualityService
+from src.agents.repositories import PersonaRepository, ToolLimitRepository, UsageRepository
 from src.agents.schemas import (
     PersonaResponse,
     ToolLimitsResponse,
     ToolLimitSummary,
     UpdatePersonaRequest,
     UpdateToolLimitsRequest,
+    UsageReportResponse,
+    UsageRow,
+    UsageTotals,
 )
 from src.agents.tools import TOOLS
 from src.core.config import Settings, SettingsDep
-from src.core.database import DbSession
+from src.core.database import DbSession, utcnow
 from src.core.exceptions import BadRequestException, NotFoundException
 from src.identity.models import User
 from src.identity.repositories import UserRepository
@@ -125,6 +133,81 @@ def get_tool_limit_service(db: DbSession, settings: SettingsDep) -> ToolLimitSer
     return ToolLimitService(db, settings)
 
 
+class UsageService:
+    """What the models cost, for the administrator: by user, model, day and department,
+    against the monthly budgets (settings.usage_user_budget, usage_department_budgets)."""
+
+    def __init__(self, db: AsyncSession, settings: Settings):
+        self.db = db
+        self.settings = settings
+        self.usage = UsageRepository(db)
+
+    @staticmethod
+    def _row(key: str, values, label: str = "") -> UsageRow:
+        calls, tin, tout, cost, errs, first, ms = values
+        return UsageRow(
+            key=key, label=label or key, calls=calls, tokens_in=int(tin), tokens_out=int(tout),
+            cost=round(float(cost), 4), errors=errs,
+            first_ms=round(first) if first is not None else None,
+            ms=round(ms) if ms is not None else None,
+        )  # fmt: skip
+
+    @staticmethod
+    def _against(row: UsageRow, spent: float, budget: float) -> UsageRow:
+        row.month_cost, row.budget = round(spent, 4), budget
+        if budget > 0:
+            row.over = "over" if spent >= budget else "near" if spent >= 0.8 * budget else ""
+        return row
+
+    async def report(self, days: int) -> UsageReportResponse:
+        now = utcnow()
+        since = now - dt.timedelta(days=days)
+        month = now.astimezone(ZoneInfo(self.settings.timezone)).replace(
+            day=1, hour=0, minute=0, second=0, microsecond=0
+        )
+        day = func.date(func.timezone(self.settings.timezone, ModelUsage.at))
+        users = {u.id: u for u in await UserRepository(self.db).list_all()}
+        user_cost = await self.usage.costs(ModelUsage.user_id, month)
+        dept_cost = await self.usage.costs(User.department, month, by_user=True)
+        by_user = []
+        for uid, *values in await self.usage.grouped(ModelUsage.user_id, since):
+            user = users.get(uid)
+            row = self._row(str(uid or ""), values, user.full_name if user else "Sistema")
+            row.department = user.department if user else ""
+            budget = self.settings.usage_user_budget if user else 0.0
+            by_user.append(self._against(row, user_cost.get(uid, 0.0), budget))
+        by_dept = [
+            self._against(
+                self._row(dept or "", values, dept or "Sem departamento"), dept_cost.get(dept, 0.0),
+                self.settings.usage_department_budgets.get(dept or "", 0.0),
+            )
+            for dept, *values in await self.usage.grouped(User.department, since, by_user=True)
+        ]  # fmt: skip
+        by_model = [self._row(m, v) for m, *v in await self.usage.grouped(ModelUsage.model, since)]
+        by_day = sorted(
+            (self._row(str(d), v) for d, *v in await self.usage.grouped(day, since)),
+            key=lambda r: r.key,
+        )
+        total = UsageTotals(
+            calls=sum(r.calls for r in by_model), tokens_in=sum(r.tokens_in for r in by_model),
+            tokens_out=sum(r.tokens_out for r in by_model),
+            cost=round(sum(r.cost for r in by_model), 4), errors=sum(r.errors for r in by_model),
+        )  # fmt: skip
+        warnings = [
+            f"{r.label}: {'passou o' if r.over == 'over' else 'chegou a 80% do'} orçamento do "
+            f"mês ({r.month_cost:.2f} de {r.budget:.2f} USD)"
+            for r in [*by_dept, *by_user] if r.over
+        ]  # fmt: skip
+        return UsageReportResponse(
+            days=days, total=total, by_user=by_user, by_model=by_model, by_day=by_day,
+            by_department=by_dept, warnings=warnings,
+        )  # fmt: skip
+
+
+def get_usage_service(db: DbSession, settings: SettingsDep) -> UsageService:
+    return UsageService(db, settings)
+
+
 def workspace_file(settings: Settings, user: User, area: str, path: str):
     """One of the user's files in any area (open_file shows it): the path to serve."""
     from src.agents import workspace
@@ -135,3 +218,7 @@ def workspace_file(settings: Settings, user: User, area: str, path: str):
         return workspace.file_path(workspace.area_dir(settings, user.id, area), path)
     except workspace.WorkspaceError as e:
         raise NotFoundException(str(e)) from e
+
+
+def get_quality_service(db: DbSession, settings: SettingsDep) -> QualityService:
+    return QualityService(db, settings)

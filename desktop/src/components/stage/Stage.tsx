@@ -12,6 +12,8 @@ import { Settings } from "@/components/settings/Settings";
 import { type BootStatus, StageEngine } from "@/lib/stage/engine";
 import type { LiveStatus } from "@/lib/stage/live";
 import type { Approval, Shown } from "@/lib/stage/talk";
+import { watchNotices } from "@/lib/stage/notices";
+import { BriefCard } from "./BriefCard";
 import { PageViewer } from "./PageViewer";
 import "./stage.css";
 
@@ -44,6 +46,8 @@ export default function Stage() {
   const [engine, setEngine] = useState<StageEngine | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null); // an action waiting for a yes
   const [shownFile, setShownFile] = useState<Shown | null>(null); // open_file: a file on the server
+  const [brief, setBrief] = useState<"day" | "evening" | null>(null); // the brief's card while told
+  const [answer, setAnswer] = useState<{ id: string; rating: number } | null>(null); // 👍/👎
 
   useEffect(() => {
     const engine = new StageEngine({
@@ -61,10 +65,19 @@ export default function Stage() {
       onWake: setWake,
       onApproval: setApproval,
       onShow: setShownFile,
+      onBrief: setBrief,
+      onAnswer: (id) => setAnswer(id ? { id, rating: 0 } : null),
       onToast: (message, ms = 2500) => setToast({ id: Date.now(), message, ms }),
     });
     void engine.start();
     setEngine(engine);
+    // the day's alerts: a toast, and the voice says it at a calm moment
+    const offNotices = watchNotices((n) => {
+      setToast({ id: Date.now(), message: n.body ? `${n.title} · ${n.body}` : n.title, ms: 6000 });
+      engine.talk.note(`Aviso para o utilizador, diz-lho numa frase: ${n.title}. ${n.body}`.trim());
+    });
+    // opening the app counts as the day starting, like unlocking the PC
+    void engine.talk.dayStarts();
     // Definições: from the tray menu, or the "," key
     const offTray = (window as { jarvis?: { talk?: { onOpenSettings(fn: () => void): () => void } } }).jarvis?.talk?.onOpenSettings(() =>
       setSettingsOpen(true),
@@ -73,6 +86,7 @@ export default function Stage() {
     window.addEventListener("keydown", onKey);
     return () => {
       engine.stop();
+      offNotices();
       offTray?.();
       window.removeEventListener("keydown", onKey);
     };
@@ -138,9 +152,30 @@ export default function Stage() {
           <span className={`voice-dot ${voice}`}>{voice === "connecting" ? "a ligar…" : "voz"}</span>
           {captions.user && <p className="you">{captions.user}</p>}
           {captions.assistant && <p className="assistant">{captions.assistant}</p>}
+          {answer && engine && (
+            <div className="stage-rating" aria-label="Avaliar a resposta">
+              {([1, -1] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={answer.rating === r ? "on" : ""}
+                  title={r === 1 ? "Boa resposta" : "Má resposta"}
+                  aria-pressed={answer.rating === r}
+                  onClick={() => {
+                    const next = answer.rating === r ? 0 : r;
+                    setAnswer({ ...answer, rating: next });
+                    engine.talk.rate(next).catch(() => setAnswer((a) => (a ? { ...a, rating: answer.rating } : a)));
+                  }}
+                >
+                  {r === 1 ? "👍" : "👎"}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
+      {brief && <BriefCard kind={brief} onClose={() => setBrief(null)} />}
       {shownFile && <PageViewer file={shownFile} onClose={() => setShownFile(null)} />}
 
       {approval && engine && (

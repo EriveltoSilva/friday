@@ -149,6 +149,8 @@ async def test_gemini_stream_keeps_the_sources(monkeypatch):
     assert info == {
         "sources": [{"title": "Página", "url": "https://a.ao"}],
         "tokens": 9,
+        "tokens_in": 0,
+        "tokens_out": 9,
         "tool_calls": [],
     }
     assert await runtime.complete(s, "resume") == "resumo"

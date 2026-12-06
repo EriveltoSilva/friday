@@ -50,6 +50,8 @@ class NotificationResponse(BaseModel):
     chat_id: uuid.UUID | None
     read_at: dt.datetime | None
     created_at: dt.datetime
+    kind: str = ""
+    silent: bool = False  # quiet hours ("não incomodar"): no toast, no voice
 
 
 class ScheduledJobResponse(BaseModel):

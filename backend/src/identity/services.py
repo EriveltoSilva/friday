@@ -40,6 +40,8 @@ class UserAdminService:
             user.role = body.role
         if body.is_active is not None:
             user.is_active = body.is_active
+        if body.department is not None:
+            user.department = " ".join(body.department.split())
         await self.db.commit()
         await self.db.refresh(user)
         return UserSummary.model_validate(user)

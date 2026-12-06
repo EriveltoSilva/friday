@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { app, dialog, ipcMain, net, safeStorage, shell } from "electron";
 import { engineCommand, enginesCommand } from "./engine.mjs";
+import { llmCommand, ollamaInfo } from "./ollama.mjs";
 import { fileCommand, filesCommand, inside } from "./files.mjs";
 import { dispatch } from "./protocol.mjs";
 import { run } from "./helper.mjs";
@@ -51,6 +52,7 @@ export function setupDevice(base, authorize, trusted) {
     files: filesCommand,
     engines: () => enginesCommand(),
     engine: (args, opts) => engineCommand(args, opts),
+    llm: (args, opts) => llmCommand(args, opts),
     open: async ({ target, folders }) => {
       if (/^https?:\/\//i.test(String(target))) {
         await shell.openExternal(String(target));
@@ -123,6 +125,8 @@ export function setupDevice(base, authorize, trusted) {
     return handler(...args);
   };
 
+  // the local model (Definições): is Ollama here, and which models it has
+  ipcMain.handle("device:ollama", guard(() => ollamaInfo()));
   ipcMain.handle(
     "device:status",
     guard(() => ({ paired: !!token, status, name: token?.name ?? os.hostname(), windows: process.platform === "win32" })),

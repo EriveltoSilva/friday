@@ -27,6 +27,7 @@ settings.agent_stall_seconds is stopped (E19).
 """
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import time
@@ -34,7 +35,7 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import replace
 
-from src.agents import compact, errors, policy, rates, runs, runtime
+from src.agents import compact, dataflow, errors, policy, rates, runs, runtime, usage
 from src.agents.enums import ToolCallStatus
 from src.agents.filters import TurnFilter
 from src.agents.tools import TOOLS, Tool, ToolContext, plain, specs
@@ -160,6 +161,8 @@ def _done(
     state: dict, call: dict, name: str, result: dict, status: str, label: str, warning: str = ""
 ) -> dict:
     seen = {**result, "_nota": UNTRUSTED}  # what the model reads back
+    if kinds := dataflow.note(state, TOOLS.get(name), result):
+        seen["_etiquetas"] = kinds  # pessoal, segredo, externo (agents/dataflow.py)
     if warning:
         seen["_aviso"] = warning
     state["steps"].append({"role": "tool", "id": call["id"], "name": name, "result": seen})
@@ -199,9 +202,11 @@ async def _handle_calls(
         tool = TOOLS.get(call["name"])
         if tool and ctx.allowed is not None and tool.name not in ctx.allowed:
             tool = None  # not one of this agent's tools
+        if tool and tool.name in ctx.hidden:
+            tool = None  # the user has it off (or never connected it)
         args = call["args"]
         label = tool.say(args) if tool and isinstance(args, dict) else ""
-        verdict = policy.decide(tool, args, ctx.channel, label)
+        verdict = policy.decide(tool, args, ctx.channel, label, state.setdefault("flow", {}))
         if verdict.level == "block":
             yield await _refuse(ctx, run_id, state, call, tool, verdict.reason, "blocked")
             continue
@@ -217,6 +222,8 @@ async def _handle_calls(
             if tool.prepare:  # the label in plain words: no paths, no long text it would write
                 args, label = await tool.prepare(ctx, args)
                 label = plain(label)
+            if verdict.show:  # why it asks: personal data on its way out
+                label = f"{label} — {verdict.reason}"
             call_id = await runs.record_call(
                 user_id=ctx.user_id,
                 chat_id=ctx.chat_id,
@@ -319,7 +326,9 @@ async def run_agent(
 ) -> AsyncIterator[dict]:
     settings = ctx.settings
     started = time.monotonic()
-    tools = [] if ctx.no_tools else specs(ctx.allowed)
+    who = {"user_id": ctx.user_id, "chat_id": ctx.chat_id, "run_id": run_id}
+    usage.scope.set(who)
+    tools = [] if ctx.no_tools else specs(ctx.allowed, ctx.hidden)
     previous = ""  # the last turn's text: a turn that only repeats it is dropped
     while True:
         if await runs.cancelled(run_id):
@@ -335,18 +344,21 @@ async def run_agent(
             for note in notes:
                 state["steps"].append({"role": "user", "text": f"Nota do utilizador: {note}"})
         state["n_steps"] += 1
-        info: dict = {}
+        info: dict = {"user_id": ctx.user_id}  # who it is for (the PC's model needs it)
         step_text = ""
         shown = TurnFilter(previous)
         steps = await compact.shrink(settings, state)  # old tool results cut, or summarised
         stream = runtime.stream_answer(settings, model, system, history + steps, info, tools)
+        called, first, ok = time.monotonic(), None, False
         try:
             async with aclosing(stream):
                 async for piece in _pieces(ctx, run_id, stream, started):
+                    first = first or round((time.monotonic() - called) * 1000)
                     if text := shown.push(piece or ""):
                         step_text += text
                         state["text"] += text
                         yield {"type": "delta", "text": text}
+            ok = True
         except asyncio.CancelledError:
             if not runs.cancelled_here(run_id):
                 raise
@@ -355,6 +367,10 @@ async def run_agent(
         except TimeoutError:
             yield _limit(state, errors.TIME)
             return
+        finally:  # every call to a model, answered or not (agents/usage.py)
+            ms = round((time.monotonic() - called) * 1000)
+            with contextlib.suppress(Exception):
+                await usage.record(settings, model, info, ms, first, ok=ok, who=who)
         if text := shown.flush():
             step_text += text
             state["text"] += text

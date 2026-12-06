@@ -3,10 +3,20 @@
 A new model is not seen by `alembic revision --autogenerate` until it is imported here.
 """
 
-from src.agents.models import AgentRun, Persona, ProviderLimit, ToolCall, ToolLimit
+from src.agents.models import (
+    AgentRun,
+    AuditEntry,
+    ModelUsage,
+    Persona,
+    ProviderLimit,
+    ToolCall,
+    ToolLimit,
+)
 from src.brief.models import DailyBrief, Reminder
+from src.chats.channels.models import ChannelIdentity, ChannelPairing
 from src.chats.models import Chat, Message
 from src.connections.models import McpConnection
+from src.connectors.models import ConnectorAccount, ConnectorChunk, ConnectorItem, ConnectorSync
 from src.devices.models import Device, DeviceMessage, DevicePairing
 from src.identity.models import User, UserSettings
 from src.jobs.models import BackgroundAgent, Job, Notification, ScheduledJob
@@ -16,8 +26,15 @@ from src.skills.models import Skill, SkillProposal, SkillUsage, SkillVersion
 
 __all__ = [
     "AgentRun",
+    "AuditEntry",
     "BackgroundAgent",
+    "ChannelIdentity",
+    "ChannelPairing",
     "Chat",
+    "ConnectorAccount",
+    "ConnectorChunk",
+    "ConnectorItem",
+    "ConnectorSync",
     "DailyBrief",
     "Device",
     "DeviceMessage",
@@ -25,6 +42,7 @@ __all__ = [
     "Job",
     "McpConnection",
     "Message",
+    "ModelUsage",
     "Notification",
     "Persona",
     "Project",

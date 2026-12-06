@@ -10,11 +10,12 @@ The loop that calls tools around these is in loop.py.
 """
 
 import logging
+import time
 from collections.abc import AsyncIterator, Sequence
 
-from src.agents import prompts
+from src.agents import prompts, usage
 from src.agents.context import Said, transcript
-from src.agents.providers import gemini, provider
+from src.agents.providers import gemini, model_name, provider
 from src.core.config import Settings
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,16 @@ def stream_answer(
 
 
 async def complete(settings: Settings, prompt: str) -> str:
-    return await provider(settings).complete(settings, prompt)
+    """A small job (a title, a memory pass, a summary) on the default model, recorded."""
+    info: dict = {}
+    called, ok = time.monotonic(), False
+    try:
+        answer = await provider(settings).complete(settings, prompt, info)
+        ok = True
+        return answer
+    finally:
+        ms = round((time.monotonic() - called) * 1000)
+        await usage.record(settings, model_name(settings), info, ms, kind="small", ok=ok)
 
 
 async def embed(settings: Settings, text: str) -> list[float] | None:

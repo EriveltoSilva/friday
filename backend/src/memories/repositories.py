@@ -4,7 +4,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import any_word_query, utcnow
+from src.core.search import fuse
+from src.memories.enums import RECALLABLE
 from src.memories.models import UserMemory
+
+RECALL = 30  # how deep each ranker reads before fusing
+WEIGHTS = {"vector": 0.6, "text": 0.4}  # meaning first; words find names and codes
 
 
 class MemoryRepository:
@@ -28,8 +33,13 @@ class MemoryRepository:
             return memory
         return None
 
+    def _recallable(self, user_id: uuid.UUID):
+        query = self._alive(user_id)
+        return query.where(UserMemory.trust.in_(RECALLABLE))
+
     async def pinned(self, user_id: uuid.UUID) -> list[UserMemory]:
-        query = self._alive(user_id).where(UserMemory.pinned).order_by(UserMemory.created_at)
+        """The pinned facts that may reach a prompt (an untrusted one waits for review)."""
+        query = self._recallable(user_id).where(UserMemory.pinned).order_by(UserMemory.created_at)
         return list((await self.db.scalars(query)).all())
 
     async def search(
@@ -38,35 +48,46 @@ class MemoryRepository:
         text: str,
         embedding: list[float] | None = None,
         limit: int = 8,
+        trusted_only: bool = True,
     ) -> list[UserMemory]:
-        """The facts closest to `text`: by meaning when there is an embedding (and the
-        facts have one), by words otherwise; most recently used last."""
-        found: list[UserMemory] = []
+        """The facts closest to `text`: by meaning (pgvector) and by words (tsvector), each
+        ranked, fused with weighted RRF (core/search.py). Untrusted facts only when asked
+        (`forget` looks for any)."""
+        rankings: dict[str, list[uuid.UUID]] = {}
         if embedding is not None:
             query = (
-                self._alive(user_id)
+                select(UserMemory.id)
                 .where(UserMemory.embedding.is_not(None))
                 .order_by(UserMemory.embedding.cosine_distance(embedding))
-                .limit(limit)
+                .limit(RECALL)
             )
-            found = list((await self.db.scalars(query)).all())
+            rankings["vector"] = await self._ids(query, user_id, trusted_only)
         words = any_word_query(text)
-        if len(found) < limit and words:
+        if words:
             tsquery = func.to_tsquery("portuguese", words)
             tsv = func.to_tsvector("portuguese", UserMemory.content)
             query = (
-                self._alive(user_id)
+                select(UserMemory.id)
                 .where(tsv.op("@@")(tsquery))
                 .order_by(func.ts_rank(tsv, tsquery).desc())
-                .limit(limit)
+                .limit(RECALL)
             )
-            for m in (await self.db.scalars(query)).all():
-                if m not in found and len(found) < limit:
-                    found.append(m)
-        return found
+            rankings["text"] = await self._ids(query, user_id, trusted_only)
+        ids = [i for i, _ in fuse(rankings, WEIGHTS)[:limit]]
+        if not ids:
+            return []
+        found = {m.id: m for m in (await self.db.scalars(
+            select(UserMemory).where(UserMemory.id.in_(ids)))).all()}  # fmt: skip
+        return [found[i] for i in ids if i in found]
+
+    async def _ids(self, query, user_id: uuid.UUID, trusted_only: bool) -> list[uuid.UUID]:
+        query = query.where(UserMemory.user_id == user_id, UserMemory.deleted_at.is_(None))
+        if trusted_only:
+            query = query.where(UserMemory.trust.in_(RECALLABLE))
+        return list((await self.db.scalars(query)).all())
 
     async def recent(self, user_id: uuid.UUID, limit: int) -> list[UserMemory]:
-        query = self._alive(user_id).order_by(UserMemory.updated_at.desc()).limit(limit)
+        query = self._recallable(user_id).order_by(UserMemory.updated_at.desc()).limit(limit)
         return list((await self.db.scalars(query)).all())
 
     def add(self, memory: UserMemory) -> None:

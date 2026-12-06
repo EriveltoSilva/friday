@@ -33,7 +33,7 @@ def tell(db: AsyncSession, agent: BackgroundAgent, text: str) -> None:
     db.add(
         Notification(
             user_id=agent.user_id, title=first[:200], body=rest.strip()[:1000],
-            chat_id=agent.chat_id,
+            chat_id=agent.chat_id, kind="agent", ref=str(agent.id),
         )
     )  # fmt: skip
 

@@ -4,9 +4,11 @@
  * What the BAIO knows about me: the facts it learned in conversations or
  * that I wrote. I can add, correct, pin (always remembered), forget one, or
  * forget everything. Sensitive data (accounts, cards, NIF) is refused.
+ * Facts learned after reading others' words (an email, a page) wait for review:
+ * the BAIO doesn't use them until I trust them.
  */
 
-import { Check, Pencil, Pin, PinOff, Sparkles, Trash2, X } from "lucide-react";
+import { Check, Pencil, Pin, PinOff, ShieldAlert, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { field, PageFrame } from "@/components/page-frame";
@@ -74,7 +76,8 @@ export function MemoryPage() {
       <p className="mb-6 text-sm text-muted-foreground">
         O BAIO lembra-se do que é útil para te ajudar melhor: como gostas das respostas, a tua função, os teus
         projetos e as pessoas com quem trabalhas. Nunca guarda dados sensíveis (contas, cartões, NIF, saúde, vida
-        pessoal). Os factos fixados são sempre lembrados.
+        pessoal). Os factos fixados são sempre lembrados. O que aprendeu depois de ler um email, uma página ou
+        uma app ligada fica <strong>por rever</strong>: só o usa quando confiares.
       </p>
 
       <div className="mb-6 flex flex-col gap-2 sm:flex-row">
@@ -107,9 +110,12 @@ export function MemoryPage() {
         <p className="text-sm text-muted-foreground">Ainda não sei nada sobre ti. Vou aprendendo nas conversas.</p>
       )}
       <ul className="space-y-2">
-        {memories?.map((m) => (
-          <MemoryItem key={m.id} memory={m} attempt={attempt} />
-        ))}
+        {memories
+          ?.slice()
+          .sort((a, b) => Number(b.trust === "untrusted") - Number(a.trust === "untrusted"))
+          .map((m) => (
+            <MemoryItem key={m.id} memory={m} attempt={attempt} />
+          ))}
       </ul>
     </PageFrame>
   );
@@ -124,7 +130,12 @@ function MemoryItem({ memory: m, attempt }: { memory: Memory; attempt: (a: () =>
   }
 
   return (
-    <li className="group flex items-start gap-3 rounded-xl border border-border px-4 py-3">
+    <li
+      className={cn(
+        "group flex items-start gap-3 rounded-xl border px-4 py-3",
+        m.trust === "untrusted" ? "border-amber-500/50 bg-amber-500/5" : "border-border",
+      )}
+    >
       <div className="min-w-0 flex-1">
         {editing ? (
           <input
@@ -149,6 +160,15 @@ function MemoryItem({ memory: m, attempt }: { memory: Memory; attempt: (a: () =>
               aprendido
             </span>
           )}
+          {m.trust === "untrusted" && (
+            <span
+              className="flex items-center gap-1 text-amber-600 dark:text-amber-400"
+              title="Aprendido depois de ler conteúdo de fora: não é usado até confiares"
+            >
+              <ShieldAlert className="size-3" />
+              por rever
+            </span>
+          )}
           <span>{new Date(m.updated_at).toLocaleDateString("pt-PT")}</span>
         </div>
       </div>
@@ -164,6 +184,14 @@ function MemoryItem({ memory: m, attempt }: { memory: Memory; attempt: (a: () =>
           </>
         ) : (
           <>
+            {m.trust === "untrusted" && (
+              <IconButton
+                title="Confiar (o BAIO passa a usá-lo)"
+                onClick={() => void attempt(() => patch(`/me/memories/${m.id}`, { trust: "trusted" }))}
+              >
+                <ShieldCheck className="size-4" />
+              </IconButton>
+            )}
             <IconButton
               title={m.pinned ? "Desafixar" : "Fixar (lembrar sempre)"}
               active={m.pinned}

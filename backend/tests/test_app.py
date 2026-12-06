@@ -71,6 +71,14 @@ async def test_startup_migrates_and_creates_the_admin(settings, monkeypatch, tmp
         "src.core.security",
         "src.devices.routes",
         "src.agents.tools.pc",
+        "src.chats.channels.services",
+        "src.connectors.services",
+        "src.connectors.sync",
+        "src.agents.tools.mydata",
+        "src.agents.discovery",
+        "src.agents.quality",
+        "src.agents.audit",
+        "src.agents.evals",
     ],
 )
 def test_no_import_cycles(module: str):

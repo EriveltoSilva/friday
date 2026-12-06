@@ -79,6 +79,9 @@ class Notification(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("tbl_chats.id", ondelete="SET NULL")
     )
     read_at: Mapped[dt.datetime | None] = mapped_column()
+    # agent | job | reminder | brief | meeting | email | ...: what it is about
+    kind: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    ref: Mapped[str] = mapped_column(String(80), default="", server_default="")  # its origin
 
 
 class ScheduledJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):

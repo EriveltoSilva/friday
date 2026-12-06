@@ -16,6 +16,7 @@ class SkillOrigin(StrEnum):
     MANUAL = "manual"  # the user asked to save it, or wrote it
     PROMOTED = "promoted"  # a personal one an administrator made the organisation's
     INSTALLED = "installed"  # from a link (GitHub, skills.sh)
+    CATALOG = "catalog"  # ready-made, shipped with the BAIO (skills/catalog.py)
 
 
 class ProposalKind(StrEnum):

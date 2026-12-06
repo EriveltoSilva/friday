@@ -29,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, net, protocol, session, shell } from "electron";
 import { setupDevice } from "./device/connect.mjs";
+import { setupConnectors } from "./connectors/index.mjs";
 import { selfTest } from "./device/helper.mjs";
 import { registerFileScheme, serveFiles } from "./files.mjs";
 import { authorize, setupSession } from "./session.mjs";
@@ -148,6 +149,7 @@ app.whenReady().then(async () => {
   setupLocalVoice(trusted);
   setupTalk(trusted);
   setupDevice(BACKEND, authorize, trusted);
+  setupConnectors(BACKEND, authorize, trusted);
   if (!DEV_URL) serveApp();
   createWindow();
 });

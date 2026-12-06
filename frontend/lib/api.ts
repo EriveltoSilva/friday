@@ -81,6 +81,46 @@ export interface UserSettings {
   brief: BriefSettings; // the day's brief (O meu dia)
   engine: "auto" | "claude" | "codex" | "none"; // the agent for complex tasks
   engine_where: "auto" | "pc" | "server"; // on my PC (desktop app), the server, or the PC first
+  skills_off: string[]; // procedures switched off (slugs): kept, but not used
+}
+
+/** One connector of the catalog and my account in it (GET /connectors). */
+export interface ConnectorInfo {
+  name: string;
+  title: string;
+  group: string;
+  auth: "oauth" | "key" | "password" | "none" | "device";
+  sources: string[];
+  hint: string;
+  fields: string[];
+  sensitive: boolean;
+  device: boolean; // read on my PC by the desktop app, never on the server
+  mac: boolean; // only on a Mac
+  available: boolean; // the administrator registered its OAuth app
+  account: {
+    id: string;
+    label: string;
+    enabled: boolean;
+    last_error: string | null;
+    syncs: { source: string; last_sync: string | null; last_error: string | null; items: number; paging: boolean }[];
+  } | null;
+}
+
+/** The channels outside the app (GET /channels): Teams, Telegram, WhatsApp, email, webhook. */
+export interface ChannelsInfo {
+  channels: { name: string; title: string; available: boolean; how: string }[];
+  identities: { id: string; channel: string; label: string; chat_id: string | null; enabled: boolean; notify: boolean }[];
+}
+
+/** An MCP server of mine (GET /connections). */
+export interface McpConnection {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  has_key: boolean;
+  tools: { name: string }[];
+  last_error: string | null;
 }
 
 /** The day's brief: when it is made, what it covers, how it is told (Definições → O meu dia). */
@@ -91,13 +131,31 @@ export interface BriefSettings {
   timezone: string; // "" = the server's
   sections: BriefSectionKey[];
   city: string;
+  country: string; // the public holidays' (AO, PT, ...)
   interests: string[];
   spoken: boolean;
   call_me: string;
   on_first_chat: boolean; // the day's first conversation starts from it
+  on_unlock: boolean; // desktop: told on the first opening or unlocking of the day
+  evening: boolean; // the end of the day at evening_at
+  evening_at: string;
+  alerts: boolean; // during the day: a meeting soon, an important email, an agent done
+  quiet_from: string; // "não incomodar": no toasts, no voice (still listed)
+  quiet_to: string;
 }
 
-export type BriefSectionKey = "attention" | "baio" | "reminders" | "weather" | "news";
+export type BriefSectionKey =
+  | "attention"
+  | "baio"
+  | "reminders"
+  | "weather"
+  | "news"
+  | "agenda"
+  | "inbox"
+  | "tasks"
+  | "done"
+  | "tomorrow"
+  | "first";
 
 /** One fact of the day, with its origin (`id`: kind:ref) and what can be done about it. */
 export interface BriefItem {
@@ -121,6 +179,7 @@ export interface BriefSection {
 export interface DailyBrief {
   id: string;
   day: string;
+  kind: "day" | "evening";
   status: string;
   sections: BriefSection[];
   text: string;
@@ -191,6 +250,8 @@ export interface Notice {
   chat_id: string | null;
   read_at: string | null;
   created_at: string;
+  kind: string; // agent | reminder | brief | meeting | email | ...
+  silent: boolean; // quiet hours: listed, no toast, no voice
 }
 
 /** Work at set times (GET /scheduled-jobs). */
@@ -215,7 +276,7 @@ export interface Skill {
   name: string;
   description: string; // "Quando…": which requests it fits
   status: "active" | "archived";
-  origin: "learned" | "manual" | "promoted" | "installed";
+  origin: "learned" | "manual" | "promoted" | "installed" | "catalog";
   current_version: number;
   uses: number;
   last_used_at: string | null;
@@ -265,6 +326,9 @@ export interface Memory {
   content: string;
   pinned: boolean;
   learned: boolean; // learned from a conversation (false: written by the user)
+  // untrusted: learned after reading an email, a page or a connector, or it reads like an
+  // instruction; never used until the user vouches for it ("trusted")
+  trust: "trusted" | "auto" | "untrusted";
   created_at: string;
   updated_at: string;
   last_used_at: string | null;
@@ -277,7 +341,115 @@ export interface UserSummary {
   full_name: string;
   role: "admin" | "user";
   is_active: boolean;
+  department: string; // where they work: the Uso tab and the budgets group by it
   created_at: string;
+}
+
+/** What the models cost (GET /admin/usage). */
+export interface UsageTotals {
+  calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost: number; // USD
+  errors: number;
+  first_ms: number | null;
+  ms: number | null;
+}
+export interface UsageRow extends UsageTotals {
+  key: string;
+  label: string;
+  department: string;
+  month_cost: number;
+  budget: number; // 0: none
+  over: "" | "near" | "over";
+}
+export interface UsageReport {
+  days: number;
+  total: UsageTotals;
+  by_user: UsageRow[];
+  by_model: UsageRow[];
+  by_day: UsageRow[];
+  by_department: UsageRow[];
+  warnings: string[];
+}
+
+/** GET /admin/quality: how each tool and model does, and the users' 👍/👎. */
+export interface ToolStats {
+  tool: string;
+  calls: number;
+  errors: number;
+  refused: number;
+  cancelled: number;
+  asked: number;
+  error_rate: number;
+  avg_ms: number | null;
+}
+export interface ModelStats {
+  model: string;
+  runs: number;
+  ok: number;
+  errors: number;
+  limits: number;
+  cancelled: number;
+  up: number;
+  down: number;
+  avg_ms: number | null;
+  avg_tokens: number | null;
+  first_ms: number | null;
+}
+export interface QualityStats {
+  days: number;
+  runs: number;
+  rated: number;
+  up: number;
+  down: number;
+  satisfaction: number | null;
+  tools: ToolStats[];
+  models: ModelStats[];
+}
+export interface RunSummary {
+  id: string;
+  user: string;
+  chat_id: string;
+  model: string;
+  status: string;
+  outcome: string | null;
+  rating: number | null;
+  steps: number;
+  tokens: number;
+  duration_ms: number | null;
+  tools: number;
+  started_at: string;
+}
+export interface RunEvent {
+  at: string;
+  kind: "model" | "tool";
+  name: string;
+  status: string;
+  ms: number | null;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  risk?: string | null;
+  arguments?: Record<string, unknown> | null;
+  error?: string | null;
+  confirmed?: boolean | null;
+}
+export interface RunDetail {
+  run: RunSummary;
+  error: string | null;
+  sealed: boolean;
+  events: RunEvent[];
+}
+export interface AuditCheck {
+  ok: boolean;
+  entries: number;
+  checked: number;
+  chain: { seq: number; problem: string }[];
+  modified: { kind: string; id: string }[];
+  unaudited: { kind: string; id: string }[];
+  deleted: number;
+  legacy: number; // ended before the audit existed
+  at: string;
 }
 
 /** A version of the persona and the organisation's rules; id null = the built-in one. */
@@ -305,6 +477,7 @@ export interface Message {
   ms?: number | null;
   voice?: boolean; // said in a voice conversation
   tool_calls?: ToolUse[];
+  rating?: number | null; // 👍 1, 👎 -1
   created_at?: string;
 }
 

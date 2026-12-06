@@ -2,11 +2,24 @@
 
 /**
  * An answer of the assistant, and what goes under it: the web pages it used,
- * the tools it ran, and the actions (copy, read out loud, answer again).
+ * the tools it ran, and the actions (copy, read out loud, 👍/👎, answer again).
  * Also the card where the user says yes or no to an irreversible tool.
  */
 
-import { AlertTriangle, Check, Copy, Globe, Mic, RotateCcw, Square, Volume2, Wrench, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Globe,
+  Mic,
+  RotateCcw,
+  Square,
+  ThumbsDown,
+  ThumbsUp,
+  Volume2,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Markdown } from "@/components/markdown";
@@ -31,12 +44,16 @@ export function Answer({
   tools = [],
   voice,
   onRetry,
+  rating,
+  onRate,
 }: {
   content: string;
   sources?: Source[];
   tools?: ToolUse[];
   voice?: boolean;
   onRetry?: () => void; // only on the last answer
+  rating?: number | null;
+  onRate?: (rating: number) => void; // 1, -1, or 0 to take it back
 }) {
   return (
     <div className="group/answer text-[15px]">
@@ -48,7 +65,7 @@ export function Answer({
       <ToolChips tools={tools} />
       <Markdown content={content} />
       <Sources sources={sources} />
-      <AnswerActions content={content} onRetry={onRetry} />
+      <AnswerActions content={content} onRetry={onRetry} rating={rating} onRate={onRate} />
     </div>
   );
 }
@@ -141,8 +158,18 @@ function Action({ title, onClick, children }: { title: string; onClick: () => vo
   );
 }
 
-/** Copy, read out loud, answer again. */
-export function AnswerActions({ content, onRetry }: { content: string; onRetry?: () => void }) {
+/** Copy, read out loud, 👍/👎 (the admin's Qualidade tab counts them), answer again. */
+export function AnswerActions({
+  content,
+  onRetry,
+  rating,
+  onRate,
+}: {
+  content: string;
+  onRetry?: () => void;
+  rating?: number | null;
+  onRate?: (rating: number) => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
 
@@ -185,6 +212,16 @@ export function AnswerActions({ content, onRetry }: { content: string; onRetry?:
         >
           {speaking ? <Square className="size-3.5 fill-current" /> : <Volume2 className="size-4" />}
         </Action>
+      )}
+      {onRate && (
+        <>
+          <Action title={rating === 1 ? "Retirar o «boa resposta»" : "Boa resposta"} onClick={() => onRate(rating === 1 ? 0 : 1)}>
+            <ThumbsUp className={cn("size-4", rating === 1 && "fill-current text-brand")} />
+          </Action>
+          <Action title={rating === -1 ? "Retirar o «má resposta»" : "Má resposta"} onClick={() => onRate(rating === -1 ? 0 : -1)}>
+            <ThumbsDown className={cn("size-4", rating === -1 && "fill-current text-destructive")} />
+          </Action>
+        </>
       )}
       {onRetry && (
         <Action title="Responder outra vez" onClick={onRetry}>

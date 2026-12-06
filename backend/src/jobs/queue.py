@@ -1,7 +1,8 @@
 """The worker: runs in the server's lifespan, never in a request.
 
 On every tick (settings.worker_poll_s): forget jobs that died with their process, post
-waiting news (jobs/news.py), turn due scheduled jobs into agents (jobs/schedule.py), and
+waiting news (jobs/news.py), turn due scheduled jobs into agents (jobs/schedule.py), queue
+the connected accounts' sources that are due (src/connectors/sync.py), and
 claim queued jobs up to settings.worker_concurrency (FOR UPDATE SKIP LOCKED: several
 processes can run workers without taking the same job).
 """
@@ -11,6 +12,7 @@ import datetime as dt
 import logging
 import uuid
 
+from src.connectors import sync as connector_sync
 from src.core.config import Settings
 from src.core.database import get_sessionmaker, utcnow
 from src.jobs import news, runner, schedule
@@ -30,6 +32,8 @@ async def _run(settings: Settings, job_id: uuid.UUID, kind: str, ref_id, payload
             await runner.run(settings, ref_id)
         elif kind == JobKind.RESUME:
             await runner.run(settings, ref_id, approve=bool(payload.get("approve")))
+        elif kind == JobKind.CONNECTOR:
+            await connector_sync.run(settings, ref_id)
         else:
             error = f"tipo de trabalho desconhecido: {kind}"
     except Exception as e:
@@ -67,6 +71,7 @@ async def tick(settings: Settings, wait: bool = False) -> None:
     await recover(settings)
     await news.deliver()
     await schedule.enqueue_due(settings)
+    await connector_sync.enqueue_due(settings)
     free = settings.worker_concurrency - len(_tasks)
     if free > 0:
         async with get_sessionmaker()() as db:

@@ -1,4 +1,5 @@
 """GET    /me/brief?refresh=        today's brief (made now if there is none, or refresh)
+GET    /me/brief/evening?refresh=  the end of the day (done, for tomorrow, first thing)
 GET    /me/brief/history          the days before
 GET    /me/brief/days/{day}       one day's
 GET    /me/brief/items/{item_id}  one point in full, from its origin
@@ -23,6 +24,11 @@ Service = Annotated[BriefService, Depends(get_brief_service)]
 @router.get("/brief")
 async def today(user: CurrentUser, service: Service, refresh: bool = False) -> BriefResponse:
     return await service.today(user, refresh)
+
+
+@router.get("/brief/evening")
+async def evening(user: CurrentUser, service: Service, refresh: bool = False) -> BriefResponse:
+    return await service.today(user, refresh, kind="evening")
 
 
 @router.get("/brief/history")

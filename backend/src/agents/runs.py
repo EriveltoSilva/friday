@@ -8,6 +8,7 @@
     pause / finish        persist the outcome
     record_call / update_call   the audit of every tool (tbl_tool_calls); what was typed
                           is kept as its length (core/redact.py)
+Every run and tool call is sealed in the audit chain when it ends (agents/audit.py).
 
 The database guarantees the "one at a time": a partial unique index on running runs.
 """
@@ -20,6 +21,7 @@ from typing import Literal
 
 from sqlalchemy.exc import IntegrityError
 
+from src.agents import audit
 from src.agents.enums import Channel, RunStatus, ToolCallStatus
 from src.agents.models import AgentRun, ToolCall
 from src.agents.repositories import RunRepository, ToolCallRepository
@@ -37,16 +39,35 @@ def _stale(run: AgentRun, settings: Settings) -> bool:
     return run.status == RunStatus.RUNNING and utcnow() - run.started_at > limit
 
 
+OUTCOME = {"done": "ok", "limit": "limit", "cancelled": "cancelled", "failed": "error"}
+MAX_MS = 2**31 - 1
+BY_STATUS = {RunStatus.DONE: "ok", RunStatus.FAILED: "error", RunStatus.CANCELLED: "cancelled"}
+
+
+async def _end(
+    db, run: AgentRun, status: RunStatus, error: str | None = None, how: str = ""
+) -> None:
+    """A run ends: its outcome and duration, its pending calls cancelled, all sealed."""
+    run.status, run.ended_at, run.state = status, utcnow(), {}
+    if error is not None:
+        run.error = error
+    run.outcome = OUTCOME.get(how) or BY_STATUS.get(status, "error")
+    ms = round((run.ended_at - run.started_at).total_seconds() * 1000)
+    run.duration_ms = min(ms, MAX_MS)  # a run found dead long after: the column is an int
+    for call in await RunRepository(db).cancel_pending_calls(run.id):
+        await audit.append(db, "tool", call)
+    await audit.append(db, "run", run)
+
+
 async def _clear(chat_id: uuid.UUID, settings: Settings) -> None:
     """Drop what can't go on: runs waiting for a confirmation, runs that died."""
     async with get_sessionmaker()() as db:
         repo = RunRepository(db)
         for run in await repo.unfinished(chat_id):
             if run.status == RunStatus.WAITING:
-                run.status, run.ended_at, run.state = RunStatus.CANCELLED, utcnow(), {}
-                await repo.cancel_pending_calls(run.id)
+                await _end(db, run, RunStatus.CANCELLED)
             elif _stale(run, settings):
-                run.status, run.ended_at, run.error = RunStatus.FAILED, utcnow(), "interrompida"
+                await _end(db, run, RunStatus.FAILED, "interrompida")
         await db.commit()
 
 
@@ -100,8 +121,7 @@ async def request_cancel(chat_id: uuid.UUID) -> bool:
         for run in await repo.unfinished(chat_id):
             found = True
             if run.status == RunStatus.WAITING:
-                run.status, run.ended_at, run.state = RunStatus.CANCELLED, utcnow(), {}
-                await repo.cancel_pending_calls(run.id)
+                await _end(db, run, RunStatus.CANCELLED)
             else:
                 run.cancel_requested = True
                 if event := _cancel.get(run.id):
@@ -140,9 +160,9 @@ async def finish(
     async with get_sessionmaker()() as db:
         run = await RunRepository(db).get(run_id)
         if run:
-            run.status, run.ended_at, run.error, run.state = status, utcnow(), error, {}
             run.steps, run.tokens = state.get("n_steps", 0), state.get("tokens", 0)
-            await RunRepository(db).cancel_pending_calls(run_id)
+            run.error = error
+            await _end(db, run, status, how=str(state.get("status", "")))
             await db.commit()
     _cancel.pop(run_id, None)
 
@@ -176,6 +196,8 @@ async def record_call(
             duration_ms=duration_ms,
         )
         ToolCallRepository(db).add(call)
+        if status != ToolCallStatus.PENDING:
+            await audit.append(db, "tool", call)
         await db.commit()
         return call.id
 
@@ -193,4 +215,5 @@ async def update_call(
             call.status, call.result, call.duration_ms = status, result, duration_ms
             if confirmed:
                 call.confirmed_at = utcnow()
+            await audit.append(db, "tool", call)
             await db.commit()

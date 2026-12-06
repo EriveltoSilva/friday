@@ -125,6 +125,7 @@ TOOLS = [
     ),
     Tool(
         name="read_file",
+        external=True,
         description="Lê um ficheiro de texto da pasta de trabalho.",
         parameters={"type": "object", "properties": {"path": PATH}, "required": ["path"]},
         risk=Risk.READ,
@@ -133,6 +134,7 @@ TOOLS = [
     ),
     Tool(
         name="search_files",
+        external=True,
         description="Procura texto nos ficheiros da pasta de trabalho (nomes e conteúdo).",
         parameters={
             "type": "object",

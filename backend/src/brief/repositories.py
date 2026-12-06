@@ -1,7 +1,7 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,35 +14,41 @@ class BriefRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def of_day(self, user_id: uuid.UUID, day: dt.date) -> DailyBrief | None:
+    async def of_day(
+        self, user_id: uuid.UUID, day: dt.date, kind: str = "day"
+    ) -> DailyBrief | None:
         return await self.db.scalar(
-            select(DailyBrief).where(DailyBrief.user_id == user_id, DailyBrief.day == day)
+            select(DailyBrief).where(
+                DailyBrief.user_id == user_id, DailyBrief.day == day, DailyBrief.kind == kind
+            )
         )
 
     async def history(self, user_id: uuid.UUID, limit: int = 30) -> list[DailyBrief]:
         q = (
             select(DailyBrief)
-            .where(DailyBrief.user_id == user_id)
+            .where(DailyBrief.user_id == user_id, DailyBrief.kind == "day")
             .order_by(DailyBrief.day.desc())
             .limit(limit)
         )
         return list((await self.db.scalars(q)).all())
 
-    async def claim(self, user_id: uuid.UUID, day: dt.date) -> bool:
+    async def claim(self, user_id: uuid.UUID, day: dt.date, kind: str = "day") -> bool:
         """The day's row, made now as "making"; False when there is one already (another
         process, or the user asked first): only one makes it."""
         row = await self.db.execute(
             insert(DailyBrief)
-            .values(id=uuid.uuid4(), user_id=user_id, day=day, status="making")
-            .on_conflict_do_nothing(constraint="uq_tbl_daily_briefs_user_day")
+            .values(id=uuid.uuid4(), user_id=user_id, day=day, kind=kind, status="making")
+            .on_conflict_do_nothing(constraint="uq_tbl_daily_briefs_user_day_kind")
             .returning(DailyBrief.id)
         )
         return row.scalar() is not None
 
-    async def save(self, user_id: uuid.UUID, day: dt.date, **values) -> DailyBrief:
-        row = await self.of_day(user_id, day)
+    async def save(
+        self, user_id: uuid.UUID, day: dt.date, kind: str = "day", **values
+    ) -> DailyBrief:
+        row = await self.of_day(user_id, day, kind)
         if row is None:
-            row = DailyBrief(user_id=user_id, day=day)
+            row = DailyBrief(user_id=user_id, day=day, kind=kind)
             self.db.add(row)
         for key, value in values.items():
             setattr(row, key, value)
@@ -84,8 +90,9 @@ class ReminderRepository:
 
 
 async def users_with_brief(db: AsyncSession) -> list[tuple[uuid.UUID, dict]]:
-    """Who asked for the brief at a set time (settings brief.enabled)."""
+    """Who asked for the brief, or the end of the day, at a set time."""
+    brief = UserSettings.data["brief"]
     q = select(UserSettings.user_id, UserSettings.data).where(
-        UserSettings.data["brief"]["enabled"].as_boolean().is_(True)
+        or_(brief["enabled"].as_boolean().is_(True), brief["evening"].as_boolean().is_(True))
     )
     return [(row.user_id, dict(row.data)) for row in await db.execute(q)]

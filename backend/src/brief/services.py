@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.models import AgentRun
-from src.brief import compose, sources
+from src.brief import compose, connected, evening, sources
 from src.brief import weather as weather_api
 from src.brief.activity import activity
 from src.brief.models import DailyBrief, Reminder
@@ -38,7 +38,7 @@ from src.jobs.models import BackgroundAgent, ScheduledJob
 from src.skills.models import SkillProposal
 
 MAX_REMINDERS = 50
-ITEM_ID = re.compile(r"^(agent|confirm|skill|job|reminder|weather|news):([\w-]{1,40})$")
+ITEM_ID = re.compile(r"^(agent|confirm|skill|job|reminder|weather|news|data):([\w-]{1,40})$")
 
 
 async def prefs_of(db: AsyncSession, user_id: uuid.UUID) -> BriefSettings:
@@ -52,20 +52,27 @@ def context(settings: Settings, user: User, prefs: BriefSettings) -> sources.Bri
     return sources.BriefContext(settings, user.id, name, prefs, tz, dt.datetime.now(tz).date())
 
 
-async def make_for(settings: Settings, user_id: uuid.UUID) -> BriefResponse:
-    """Collect, write and store today's brief (replacing what was there)."""
+async def _sections(ctx: sources.BriefContext, kind: str) -> list[BriefSection]:
+    if kind == "evening":
+        return await evening.collect(ctx, await connected.tomorrow(ctx))
+    return await sources.collect(ctx)
+
+
+async def make_for(settings: Settings, user_id: uuid.UUID, kind: str = "day") -> BriefResponse:
+    """Collect, write and store today's brief, or the end of the day (kind="evening")."""
     async with get_sessionmaker()() as db:
         user = await UserRepository(db).get(user_id)
         if user is None:
             raise NotFoundException("utilizador não encontrado")
         ctx = context(settings, user, await prefs_of(db, user_id))
-    sections = await sources.collect(ctx)
+    sections = await _sections(ctx, kind)
     now = dt.datetime.now(ctx.tz)
-    text, spoken, model = await compose.write(settings, sections, ctx.name, now)
+    text, spoken, model = await compose.write(settings, sections, ctx.name, now, kind)
     async with get_sessionmaker()() as db:
         row = await BriefRepository(db).save(
             user_id,
             ctx.day,
+            kind,
             status="ready",
             sections=[s.model_dump() for s in sections],
             text=text,
@@ -92,13 +99,13 @@ class BriefService:
     async def _ctx(self, user: User) -> sources.BriefContext:
         return context(self.settings, user, await prefs_of(self.db, user.id))
 
-    async def today(self, user: User, refresh: bool = False) -> BriefResponse:
+    async def today(self, user: User, refresh: bool = False, kind: str = "day") -> BriefResponse:
         ctx = await self._ctx(user)
-        row = await self.briefs.of_day(user.id, ctx.day)
+        row = await self.briefs.of_day(user.id, ctx.day, kind)
         if row and row.status == "ready" and not refresh:
             return BriefResponse.model_validate(row)
         await self.db.commit()  # the request's session holds nothing while it is made
-        return await make_for(self.settings, user.id)
+        return await make_for(self.settings, user.id, kind)
 
     async def partial(self, user: User, only: list[str]) -> list[BriefSection]:
         """Some sections, now, not stored: "e o tempo?", "o que está à minha espera?"."""
@@ -138,6 +145,19 @@ class BriefService:
             if not news:
                 raise NotFoundException("as notícias de hoje ainda não foram lidas")
             return {"kind": kind, "items": news[0]["items"]}
+        if kind == "data":  # an email, a meeting, a task, from a connected account
+            from src.connectors import assistant, http
+
+            try:
+                found = await assistant.item(self.db, user.id, ref)
+            except http.ConnectorError as e:
+                raise NotFoundException(str(e)) from e
+            ctx = await self._ctx(user)
+            return {
+                "kind": found.kind,
+                **assistant.short(found, ctx.tz, 8000),
+                "_nota": assistant.NOTE,
+            }
         try:
             ref_id = uuid.UUID(ref)
         except ValueError as e:

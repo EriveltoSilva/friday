@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agents import engines, intro, runs, runtime, workspace
 from src.agents.enums import RunStatus
 from src.agents.memory import learn_from_turns
-from src.agents.providers import MODELS, has_key, model_name, provider_of
+from src.agents.providers import has_key, known, local, model_name, offered, provider_of
 from src.agents.repositories import RunRepository
 from src.agents.runtime import DEFAULT_TITLE
 from src.chats.enums import MessageRole
@@ -27,6 +27,7 @@ from src.chats.schemas import (
     MessageResponse,
     PatchChatRequest,
     PendingConfirmation,
+    RateMessageRequest,
     SaveVoiceTurnRequest,
     VoiceTurnResponse,
     WorkspaceFileSummary,
@@ -59,7 +60,7 @@ class ChatService:
             raise NotFoundException("projeto não encontrado")
 
     def _check_model(self, model: str) -> None:
-        if not any(m[0] == model for m in MODELS):
+        if not known(self.settings, model):
             raise BadRequestException(f"modelo desconhecido: {model}")
         if not has_key(self.settings, provider_of(self.settings, model)):
             raise BadRequestException(f"o modelo {model} não está disponível neste servidor")
@@ -136,11 +137,28 @@ class ChatService:
         chat = await self.own(user, chat_id)
         return [MessageResponse.model_validate(m) for m in await self.chats.messages(chat.id)]
 
+    async def rate(
+        self, user: User, chat_id: uuid.UUID, message_id: uuid.UUID, body: RateMessageRequest
+    ) -> MessageResponse:
+        """👍/👎 on an answer: kept on the message and on the run that wrote it (O9)."""
+        chat = await self.own(user, chat_id)
+        msg = await self.chats.message(chat.id, message_id)
+        if not msg or msg.role != MessageRole.ASSISTANT:
+            raise NotFoundException("resposta não encontrada")
+        msg.rating = body.rating or None
+        await RunRepository(self.db).rate_answer(msg.id, msg.rating)
+        await self.db.commit()
+        await self.db.refresh(msg)
+        return MessageResponse.model_validate(msg)
+
     async def list_engines(self, user: User) -> EnginesResponse:
         found = await engines.where_installed(self.settings, user.id)
         return EnginesResponse(names=engines.NAMES, **found)
 
-    def list_models(self) -> list[ChatModelResponse]:
+    async def list_models(self) -> list[ChatModelResponse]:
+        """The models offered here (the bank's server's read again, at most every 5 min).
+        The PC's (pc:<name>) are not listed: the desktop app offers them itself."""
+        await local.refresh(self.settings)
         default = model_name(self.settings)
         models = [
             ChatModelResponse(
@@ -150,7 +168,7 @@ class ChatService:
                 available=has_key(self.settings, p),
                 default=i == default,
             )
-            for i, n, d, p in MODELS
+            for i, n, d, p in offered(self.settings)
         ]
         if not any(m.default for m in models):
             models.insert(

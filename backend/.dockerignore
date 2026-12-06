@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+config.json
+data
+tests
+.venv
+.pytest_cache
+.ruff_cache
+htmlcov
+.coverage
+**/__pycache__

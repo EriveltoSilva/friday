@@ -2,32 +2,64 @@
 
 import uuid
 
-from src.agents.enums import Risk
+from sqlalchemy import select
+
+from src.agents.enums import Risk, ToolCallStatus
 from src.agents.memory import save_fact
+from src.agents.models import ToolCall
 from src.agents.tools import Tool, ToolContext
 from src.core.database import get_sessionmaker, utcnow
-from src.memories.enums import MemoryCategory
+from src.memories.enums import MemoryCategory, MemoryTrust
 from src.memories.repositories import MemoryRepository
+
+
+async def _read_others(db, ctx: ToolContext) -> bool:
+    """This run already read what others wrote (an email, a page...): a fact it asks to
+    keep may come from there, not from the user, so it waits for the user's review."""
+    from src.agents.tools import external_tools  # the registry imports this module
+
+    if ctx.run_id is None:
+        return False
+    found = await db.scalar(
+        select(ToolCall.id)
+        .where(
+            ToolCall.run_id == ctx.run_id,
+            ToolCall.tool_name.in_(external_tools()),
+            ToolCall.status == ToolCallStatus.DONE,
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 async def remember(ctx: ToolContext, args: dict) -> dict:
     async with get_sessionmaker()() as db:
+        trust = MemoryTrust.UNTRUSTED if await _read_others(db, ctx) else MemoryTrust.AUTO
         memory = await save_fact(
             db,
             ctx.settings,
             ctx.user_id,
             str(args.get("fact", "")),
             str(args.get("category", MemoryCategory.OTHER)),
+            trust=trust,
         )
         if memory is None:
             return {"error": "não guardei: está vazio ou tem dados sensíveis (números de conta...)"}
         await db.commit()
+        if memory.trust == MemoryTrust.UNTRUSTED:
+            return {
+                "saved": memory.content,
+                "note": "fica por rever na página Memória: veio "
+                "depois de ler conteúdo de fora, por isso não o uso até o utilizador confirmar",
+            }
         return {"saved": memory.content}
 
 
 async def _find(ctx: ToolContext, args: dict):
     async with get_sessionmaker()() as db:
-        found = await MemoryRepository(db).search(ctx.user_id, str(args.get("fact", "")), limit=1)
+        found = await MemoryRepository(db).search(
+            ctx.user_id, str(args.get("fact", "")), limit=1, trusted_only=False
+        )
     return found[0] if found else None
 
 

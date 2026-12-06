@@ -6,10 +6,12 @@ BAIO_TEST_DATABASE_URL), migrated once and emptied before each test; without it
 they are skipped. The model is always fake (`agent`).
 """
 
+import datetime as dt
 import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -59,7 +61,10 @@ async def settings(migrated_db, monkeypatch) -> AsyncIterator[Settings]:
     monkeypatch.setattr(runtime, "embed", no_embedding)
     async with database.get_sessionmaker()() as db:
         await db.execute(
-            text("TRUNCATE tbl_users, tbl_provider_limits, tbl_device_messages CASCADE")
+            text(
+                "TRUNCATE tbl_users, tbl_provider_limits, tbl_device_messages, tbl_audit_log "
+                "CASCADE"
+            )
         )
         await db.commit()
     s = Settings(
@@ -118,6 +123,15 @@ def agent(monkeypatch) -> dict:
     monkeypatch.setattr(runtime, "stream_answer", stream_answer)
     monkeypatch.setattr(runtime, "complete", complete)
     return calls
+
+
+def skip_near_midnight() -> None:
+    """For the tests that need "today" and "in a few minutes" at once (a meeting soon that is
+    also in today's agenda): close to midnight in Luanda one of them is already tomorrow."""
+    now = dt.datetime.now(ZoneInfo("Africa/Luanda"))
+    minutes = now.hour * 60 + now.minute
+    if minutes >= 23 * 60 + 45 or minutes < 15:
+        pytest.skip("perto da meia-noite: «hoje» e «daqui a minutos» não cabem no mesmo dia")
 
 
 async def signup(client: httpx.AsyncClient, username="ana", email="ana@empresa.ao") -> dict:

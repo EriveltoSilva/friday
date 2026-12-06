@@ -1,4 +1,4 @@
-/** Pieces of the settings page: a titled section and an on/off switch. */
+/** Pieces of the settings page: a titled section, an on/off switch with its label, and a bare switch. */
 
 import { cn } from "@/lib/utils";
 
@@ -46,5 +46,22 @@ export function Toggle({
         />
       </button>
     </div>
+  );
+}
+
+/** A switch alone (in a row of its own buttons). */
+export function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-muted-foreground/30"}`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-background transition-transform ${checked ? "translate-x-4" : ""}`}
+      />
+    </button>
   );
 }

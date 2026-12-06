@@ -126,6 +126,22 @@ HALLUCINATIONS = re.compile(
 )
 
 
+def _transcribe_any(settings: Settings, data: bytes) -> str:
+    """Any audio file (a voice note: OGG/Opus, MP4...), decoded by faster-whisper itself."""
+    model = _whisper(settings.stt_model, settings.stt_device, settings.stt_compute)
+    with _stt_lock:
+        segments, _ = model.transcribe(
+            io.BytesIO(data), language=settings.voice_language.split("-")[0] or None,
+            beam_size=1, vad_filter=True, condition_on_previous_text=False,
+        )  # fmt: skip
+        return " ".join(s.text.strip() for s in segments).strip()
+
+
+async def transcribe_note(settings: Settings, data: bytes) -> str:
+    text = await asyncio.to_thread(_transcribe_any, settings, data)
+    return "" if HALLUCINATIONS.match(text) else text
+
+
 async def transcribe(settings: Settings, data: bytes) -> Heard:
     seconds = read_wav(data)
     text = await asyncio.to_thread(_transcribe, settings, data)

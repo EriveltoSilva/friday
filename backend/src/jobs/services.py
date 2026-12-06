@@ -7,6 +7,7 @@ AgentService                                  the same for the user's panel (rou
 
 import uuid
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -245,8 +246,17 @@ class AgentService:
         return workspace.zip_folder(folder), f"agente-{str(agent.id)[:8]}.zip"
 
     async def notifications(self, user: User) -> list[NotificationResponse]:
+        """Each with `silent`: made in the quiet hours (or with the alerts off), so the
+        apps list it without a toast or a voice."""
         found = await NotificationRepository(self.db).mine(user.id)
-        return [NotificationResponse.model_validate(n) for n in found]
+        prefs = SettingsResponse.model_validate(await SettingsRepository(self.db).data(user.id))
+        tz = ZoneInfo(prefs.brief.timezone or self.settings.timezone)
+        return [
+            NotificationResponse.model_validate(n).model_copy(
+                update={"silent": prefs.brief.quiet(n.created_at.astimezone(tz))}
+            )
+            for n in found
+        ]
 
     async def read(self, user: User, notification_id: uuid.UUID | None) -> None:
         await NotificationRepository(self.db).mark_read(user.id, notification_id)

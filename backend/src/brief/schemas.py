@@ -36,6 +36,7 @@ class BriefResponse(BaseModel):
 
     id: uuid.UUID
     day: dt.date
+    kind: str = "day"  # day | evening
     status: str
     sections: list[BriefSection]
     text: str

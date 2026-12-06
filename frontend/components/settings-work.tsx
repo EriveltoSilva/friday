@@ -4,11 +4,12 @@
  * The settings of the BAIO's work: background agents (only when I ask, or also on its
  * own; the effort of each member of the crew), the day's brief (settings-brief.tsx),
  * routines (the scheduled jobs, made by asking the agent), the agent for complex tasks (Claude Code or
- * Codex, when installed on the server) and connections to my apps (MCP, also
- * added by asking): see them, switch them off, delete them.
+ * Codex, when installed on the server). My accounts, MCP servers and procedures are on
+ * O meu agente (my-agent.tsx).
  */
 
 import { Pause, Play, Trash2, Zap } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { KIND } from "@/components/agents-panel";
@@ -22,16 +23,6 @@ import { cn } from "@/lib/utils";
 
 const MEMBERS = ["scout", "builder", "writer", "reviewer", "tidier", "operator"];
 const EFFORT: Record<string, string> = { low: "rápido", medium: "normal", high: "a fundo" };
-
-interface Connection {
-  id: string;
-  name: string;
-  url: string;
-  enabled: boolean;
-  has_key: boolean;
-  tools: { name: string }[];
-  last_error: string | null;
-}
 
 export function WorkSettings({
   settings,
@@ -69,7 +60,13 @@ export function WorkSettings({
       </Section>
 
       <Section title="Ligações">
-        <Connections />
+        <p className="text-xs text-muted-foreground">
+          As tuas contas (Microsoft 365, Google…), servidores MCP e procedimentos ligam-se e desligam-se em{" "}
+          <Link href="/meu-agente" className="underline">
+            O meu agente
+          </Link>
+          .
+        </p>
       </Section>
     </>
   );
@@ -196,43 +193,6 @@ function ScheduledJobs() {
   );
 }
 
-function Connections() {
-  const [items, setItems] = useState<Connection[] | null>(null);
-  const load = useCallback(() => api<Connection[]>("/connections").then(setItems, () => setItems([])), []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  if (!items) return null;
-  if (!items.length)
-    return (
-      <p className="text-xs text-muted-foreground">
-        Sem ligações. Pede ao BAIO para ligar uma app tua pelo seu servidor MCP (Linear, Notion, GitHub…); ler é livre,
-        agir pede sempre o teu sim.
-      </p>
-    );
-  return (
-    <div className="space-y-2">
-      {items.map((c) => (
-        <div key={c.id} className="flex items-start gap-3 rounded-lg border px-3 py-2 text-sm">
-          <div className="min-w-0 flex-1">
-            <div className="font-medium">{c.name}</div>
-            <div className="truncate text-xs text-muted-foreground">
-              {c.url} · {c.tools.length} ferramentas{c.has_key ? " · com chave" : ""}
-            </div>
-            {c.last_error && <div className="text-xs text-destructive">{c.last_error}</div>}
-          </div>
-          <Toggle
-            label={c.enabled ? "Ligada" : "Desligada"}
-            detail=""
-            checked={c.enabled}
-            onChange={(enabled) => void patch(`/connections/${c.id}`, { enabled }).then(load)}
-          />
-          <DeleteButton onConfirm={() => void remove(`/connections/${c.id}`).then(load)} />
-        </div>
-      ))}
-    </div>
-  );
-}
 function DeleteButton({ onConfirm }: { onConfirm: () => void }) {
   return (
     <ConfirmButton size="sm" variant="ghost" title="Apagar" onConfirm={onConfirm}>

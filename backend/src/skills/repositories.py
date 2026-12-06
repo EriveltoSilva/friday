@@ -102,7 +102,10 @@ class SkillRepository:
             .order_by(Skill.uses.desc(), Skill.updated_at.desc())
         )
         out: dict[str, tuple[Skill, SkillVersion]] = {}
+        off = set(await self.switched_off(user_id))
         for skill, version in (await self.db.execute(q)).all():
+            if skill.slug in off:
+                continue  # the user switched it off on O meu agente: the agent doesn't see it
             if skill.scope == SkillScope.ORG and not signed(
                 settings, version.sha256, version.signature
             ):
@@ -110,6 +113,13 @@ class SkillRepository:
             if skill.slug not in out or skill.scope == SkillScope.PERSONAL:
                 out[skill.slug] = (skill, version)
         return list(out.values())
+
+    async def switched_off(self, user_id: uuid.UUID) -> list[str]:
+        """The procedures the user switched off (settings skills_off, by slug)."""
+        from src.identity.repositories import SettingsRepository
+
+        data = await SettingsRepository(self.db).data(user_id)
+        return list((data or {}).get("skills_off") or [])
 
     async def index(self, settings: Settings, user_id: uuid.UUID) -> list[tuple[str, str]]:
         """(slug, "When…") of the skills the agent may follow, the most used first."""

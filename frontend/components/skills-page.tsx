@@ -32,6 +32,7 @@ const ORIGIN: Record<Skill["origin"], string> = {
   manual: "escrito",
   promoted: "da organização",
   installed: "instalado",
+  catalog: "pronto",
 };
 
 export function SkillsPage() {

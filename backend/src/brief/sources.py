@@ -4,8 +4,8 @@ source that fails leaves its section saying so and the rest goes on.
 
     collect(ctx) -> list[BriefSection]    in the user's order, only those with something
 
-Sections now: attention (waiting for the user), baio (what it worked on), reminders,
-weather, news. Agenda, email, tasks and messages join with the work connectors (O3, O4).
+Sections: agenda, inbox, tasks (from the connected accounts: brief/connected.py),
+attention (waiting for the user), baio (what it worked on), reminders, weather, news.
 """
 
 import asyncio
@@ -25,6 +25,9 @@ from src.identity.schemas import BriefSettings
 log = logging.getLogger(__name__)
 TIMEOUT = 15.0  # seconds a source may take
 TITLES = {
+    "agenda": "Agenda de hoje",
+    "inbox": "Email",
+    "tasks": "Tarefas",
     "attention": "À tua espera",
     "baio": "O que o BAIO fez",
     "reminders": "Lembretes",
@@ -157,8 +160,11 @@ async def weather(ctx: BriefContext) -> list[BriefItem]:
 
 
 async def news(ctx: BriefContext) -> list[BriefItem]:
+    from src.brief import connected  # the user's own feeds first (RSS, Hacker News)
+
+    mine = await connected.feeds(ctx)
     if not ctx.prefs.interests:
-        return []
+        return mine
     if not ctx.settings.gemini_api_key:
         raise RuntimeError("a pesquisa de notícias precisa da GEMINI_API_KEY no servidor")
     from src.agents.providers import gemini
@@ -170,8 +176,11 @@ async def news(ctx: BriefContext) -> list[BriefItem]:
         f"No máximo {MAX_NEWS}, uma frase cada, com a fonte.",
     )
     if not answer:
-        return []
-    items = [BriefItem(id="news:summary", title=f"Notícias sobre {topics}", detail=answer[:1500])]
+        return mine
+    items = [
+        *mine,
+        BriefItem(id="news:summary", title=f"Notícias sobre {topics}", detail=answer[:1500]),
+    ]
     items += [
         BriefItem(
             id=f"news:{i}",
@@ -212,11 +221,21 @@ async def collect(ctx: BriefContext, only: list[str] | None = None) -> list[Brie
         jobs["weather"] = _timed(weather(ctx), "o tempo")
     if "news" in wanted:
         jobs["news"] = _timed(news(ctx), "as notícias")
+    if {"agenda", "inbox", "tasks"} & set(wanted):
+        from src.brief import connected  # it reads this module's BriefContext
+
+        jobs["connected"] = _timed(connected.today(ctx), "as tuas contas")
     done = dict(zip(jobs, await asyncio.gather(*jobs.values()), strict=True))
     act, act_error = done.get("activity", (None, ""))
-    sections, told = [], False
+    mine, mine_error = done.get("connected", (None, ""))
+    sections, told, told_mine = [], False, False
     for key in wanted:
-        if key in ("attention", "baio", "reminders"):
+        if key in ("agenda", "inbox", "tasks"):
+            items, error = (
+                ((mine or {}).get(key, []), "") if mine else ([], "" if told_mine else mine_error)
+            )
+            told_mine = told_mine or bool(error)
+        elif key in ("attention", "baio", "reminders"):
             builder = {"attention": attention, "baio": baio, "reminders": reminders}[key]
             items, error = (builder(ctx, act), "") if act else ([], "" if told else act_error)
             told = told or bool(error)  # the three share one source: say it once

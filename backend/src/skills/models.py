@@ -95,6 +95,8 @@ class SkillProposal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(60))
     description: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
+    # a procedure found across runs (O9): the tool sequence it came from, never proposed twice
+    signature: Mapped[str | None] = mapped_column(String(64), index=True)
     status: Mapped[str] = mapped_column(String(16), default=ProposalStatus.PENDING)
     expires_at: Mapped[dt.datetime] = mapped_column()
     decided_at: Mapped[dt.datetime | None] = mapped_column()

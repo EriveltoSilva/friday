@@ -7,6 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.chats.enums import MessageRole
 from src.chats.models import Chat, Message
 from src.core.database import any_word_query
+from src.core.search import fuse
+
+SEARCH_RECALL = 40  # how deep each ranker reads before fusing
 
 
 class ChatRepository:
@@ -58,20 +61,42 @@ class ChatRepository:
     async def search_messages(
         self, user_id: uuid.UUID, text: str, limit: int = 8
     ) -> list[tuple[Message, Chat]]:
-        """The user's messages, in every conversation, that share words with `text`."""
+        """The user's messages, in every conversation, that share words with `text`: those
+        with any of the words and those with all of them, each ranked, fused with weighted
+        RRF (core/search.py), so a message with every word comes first."""
         words = any_word_query(text)
         if not words:
             return []
-        tsquery = func.to_tsquery("portuguese", words)
         tsv = func.to_tsvector("portuguese", Message.content)
-        query = (
-            select(Message, Chat)
-            .join(Chat, Message.chat_id == Chat.id)
-            .where(Chat.user_id == user_id, tsv.op("@@")(tsquery))
-            .order_by(func.ts_rank(tsv, tsquery).desc(), Message.created_at.desc())
-            .limit(limit)
+        rankings: dict[str, list[uuid.UUID]] = {}
+        for name, tsquery in (
+            ("any", func.to_tsquery("portuguese", words)),
+            ("all", func.plainto_tsquery("portuguese", text[:500])),
+        ):
+            query = (
+                select(Message.id)
+                .join(Chat, Message.chat_id == Chat.id)
+                .where(Chat.user_id == user_id, tsv.op("@@")(tsquery))
+                .order_by(func.ts_rank(tsv, tsquery).desc(), Message.created_at.desc())
+                .limit(SEARCH_RECALL)
+            )
+            rankings[name] = list((await self.db.scalars(query)).all())
+        ids = [i for i, _ in fuse(rankings, {"any": 0.4, "all": 0.6})[:limit]]
+        if not ids:
+            return []
+        rows = await self.db.execute(
+            select(Message, Chat).join(Chat, Message.chat_id == Chat.id).where(Message.id.in_(ids))
         )
-        return [(m, c) for m, c in (await self.db.execute(query)).all()]
+        found = {m.id: (m, c) for m, c in rows.all()}
+        return [found[i] for i in ids if i in found]
+
+    async def message(self, chat_id: uuid.UUID, message_id: uuid.UUID) -> Message | None:
+        query = select(Message).where(Message.chat_id == chat_id, Message.id == message_id)
+        return await self.db.scalar(query)
+
+    async def last_message(self, chat_id: uuid.UUID) -> Message | None:
+        query = select(Message).where(Message.chat_id == chat_id).order_by(Message.seq.desc())
+        return await self.db.scalar(query.limit(1))
 
     async def delete_message(self, message: Message) -> None:
         await self.db.delete(message)

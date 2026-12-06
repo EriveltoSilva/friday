@@ -19,6 +19,7 @@ import { Composer } from "@/components/composer";
 import { Ring } from "@/components/ring";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
+import { BriefCard } from "@/components/brief-card";
 import { PagePreview } from "@/components/page-preview";
 import { VoiceConfirmCard } from "@/components/voice-confirm";
 import { VoiceFailureCard } from "@/components/voice-failure";
@@ -81,7 +82,9 @@ export function Home() {
   );
   // open_file: a file of mine from any conversation, project or agent, shown here
   const [opened, setOpened] = useState<ShownFile | null>(null);
-  const voice = useVoice({ onTurn: saveTurn, onEnd: endCall, ask: askByVoice, onShow: setOpened });
+  const [briefShown, setBriefShown] = useState<"day" | "evening" | null>(null); // daily_brief by voice
+  const closeBrief = useCallback(() => setBriefShown(null), []);
+  const voice = useVoice({ onTurn: saveTurn, onEnd: endCall, ask: askByVoice, onShow: setOpened, onBrief: setBriefShown });
   const { status, saving } = voice;
 
   // the voice ended: open what was said, as a conversation
@@ -136,6 +139,7 @@ export function Home() {
             <VoiceConfirmCard voice={voice} />
             <VoiceFailureCard voice={voice} onText={() => document.querySelector("textarea")?.focus()} />
           </div>
+          {briefShown && <BriefCard kind={briefShown} onClose={closeBrief} />}
           {opened && (
             <PagePreview path={shownUrl(opened)} name={opened.name} plain={!opened.page} onClose={() => setOpened(null)} />
           )}

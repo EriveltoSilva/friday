@@ -5,3 +5,6 @@ ai-visualizer/
 .next/
 desktop/public/mediapipe/
 desktop/public/mediapipe/*
+# the kit on a server: its secrets
+deploy/.env
+backend/evals/results/

@@ -40,7 +40,12 @@ class MessageResponse(BaseModel):
     tokens: int | None
     ms: int | None
     tool_calls: list[dict]  # [{"name", "status", "label"}]
+    rating: int | None = None  # -1, 1: the user's thumbs on an answer
     created_at: dt.datetime
+
+
+class RateMessageRequest(BaseModel):
+    rating: int = Field(ge=-1, le=1)  # 1 good, -1 bad, 0 taken back
 
 
 class ChatQuery(BaseModel):

@@ -17,6 +17,8 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(128))
     password_hash: Mapped[str] = mapped_column(String(256))
     role: Mapped[str] = mapped_column(String(16), default=UserRole.USER)
+    # where they work (the admin's Uso tab and budgets group by it); "" when not set
+    department: Mapped[str] = mapped_column(String(128), default="", server_default="")
     # off = can't log in, and tokens already given stop working
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
 

@@ -6,7 +6,7 @@ from sqlalchemy import ForeignKey, Index, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from src.memories.enums import MemoryCategory
+from src.memories.enums import MemoryCategory, MemoryTrust
 
 EMBEDDING_DIM = 768  # gemini-embedding-001 with output_dimensionality=768
 
@@ -41,6 +41,10 @@ class UserMemory(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("tbl_messages.id", ondelete="SET NULL")
     )
     confidence: Mapped[float] = mapped_column(default=1.0)
+    # MemoryTrust: only trusted and auto facts reach a prompt
+    trust: Mapped[str] = mapped_column(
+        String(12), default=MemoryTrust.AUTO, server_default=MemoryTrust.AUTO.value
+    )
     pinned: Mapped[bool] = mapped_column(default=False, server_default=false())  # always sent
     last_used_at: Mapped[dt.datetime | None] = mapped_column()
     deleted_at: Mapped[dt.datetime | None] = mapped_column()  # forgotten

@@ -1,0 +1,8 @@
+# the web app's image is built from here (frontend/Dockerfile): only what it needs
+*
+!shared
+!frontend
+frontend/node_modules
+frontend/.next
+frontend/.env*
+shared/**/node_modules

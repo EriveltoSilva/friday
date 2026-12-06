@@ -732,6 +732,7 @@
   font-size: 13.5px;
   color: rgba(230, 255, 240, 0.7);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  pointer-events: none; /* only text: the 👍/👎 above it take the clicks */
 }
 
 .stage-debug {
@@ -828,6 +829,27 @@
 }
 .stage-captions .assistant {
   color: #e6fffa;
+}
+/* 👍/👎 on the last answer: the captions let clicks through, these take them */
+.stage-rating {
+  display: inline-flex;
+  gap: 6px;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+.stage-rating button {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(143, 240, 228, 0.35);
+  background: rgba(4, 22, 20, 0.62);
+  font-size: 15px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.stage-rating button:hover,
+.stage-rating button.on {
+  opacity: 1;
+  border-color: #8ff0e4;
 }
 .voice-dot {
   display: inline-block;
@@ -1022,4 +1044,53 @@
 }
 .viewer-note.error {
   color: #ff9b9b;
+}
+
+/* the day's brief while the voice tells it (BriefCard.tsx) */
+.stage-brief {
+  position: absolute;
+  top: 8vh;
+  right: 2vw;
+  z-index: 996;
+  width: min(380px, 40vw);
+  max-height: 70vh;
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(143, 240, 228, 0.5);
+  background: rgba(4, 22, 20, 0.92);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
+  color: #e6fffa;
+}
+.stage-brief section {
+  padding: 8px 14px;
+}
+.stage-brief h4 {
+  margin: 4px 0;
+  color: #8ff0e4;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.stage-brief ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stage-brief li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.stage-brief li.important span {
+  font-weight: 600;
+}
+.stage-brief time {
+  flex-shrink: 0;
+  min-width: 52px;
+  color: #a8d8cf;
+  font-variant-numeric: tabular-nums;
+}
+.stage-brief small {
+  color: #a8d8cf;
 }

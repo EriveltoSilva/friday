@@ -110,8 +110,10 @@ async def test_web_voice_tools_run_here(settings, client, agent, monkeypatch):
     names = [d["name"] for d in seen["tools"][0]["function_declarations"]]
     from src.agents.tools import TOOLS
 
-    # every tool of the text agent, the irreversible ones too (they ask by voice)
-    assert names == ["end_conversation", *TOOLS, "confirm_action"]
+    # every tool of the text agent, the irreversible ones too (they ask by voice); those of
+    # what the user hasn't connected (MCP, accounts) are not there, like in text
+    shown = [t for t in TOOLS if not TOOLS[t].needs]
+    assert names == ["end_conversation", *shown, "confirm_action"]
     assert names[1:4] == ["search_history", "remember", "forget"]
     remember = seen["tools"][0]["function_declarations"][2]
     assert remember["parameters"]["type"] == "OBJECT"

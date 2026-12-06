@@ -116,6 +116,19 @@ export function BriefSettingsForm({
           />
         </label>
         <label className="text-sm">
+          País dos feriados
+          <input
+            className={cn(field, "mt-1 uppercase")}
+            defaultValue={brief.country}
+            maxLength={2}
+            placeholder="AO"
+            onBlur={(e) => {
+              const v = e.target.value.trim().toUpperCase();
+              if (/^[A-Z]{2}$/.test(v) && v !== brief.country) save({ country: v });
+            }}
+          />
+        </label>
+        <label className="text-sm">
           Como te trato
           <input
             className={cn(field, "mt-1")}
@@ -156,6 +169,52 @@ export function BriefSettingsForm({
         checked={brief.on_first_chat}
         onChange={(on_first_chat) => save({ on_first_chat })}
       />
+      <Toggle
+        label="Contar-mo ao abrir o PC"
+        detail="Na app de desktop: na primeira vez do dia que abres ou desbloqueias o PC, o BAIO conta-te o dia."
+        checked={brief.on_unlock}
+        onChange={(on_unlock) => save({ on_unlock })}
+      />
+      <Toggle
+        label="Fecho do dia"
+        detail="O que ficou feito, o que fica para amanhã e a primeira coisa de amanhã, com uma notificação."
+        checked={brief.evening}
+        onChange={(evening) => save({ evening })}
+      />
+      {brief.evening && (
+        <input
+          type="time"
+          aria-label="Hora do fecho do dia"
+          value={brief.evening_at}
+          onChange={(e) => e.target.value && save({ evening_at: e.target.value })}
+          className="ml-1 rounded-md border border-input bg-transparent px-2 py-1 text-sm"
+        />
+      )}
+      <Toggle
+        label="Avisos durante o dia"
+        detail="Uma reunião daqui a 10 minutos, um email importante, um agente que terminou: no ecrã e na voz, num momento calmo."
+        checked={brief.alerts}
+        onChange={(alerts) => save({ alerts })}
+      />
+      <div className="flex flex-wrap items-center gap-2 pl-1 text-sm">
+        <span>Não incomodar das</span>
+        <input
+          type="time"
+          aria-label="Não incomodar desde"
+          value={brief.quiet_from}
+          onChange={(e) => e.target.value && save({ quiet_from: e.target.value })}
+          className="rounded-md border border-input bg-transparent px-2 py-1"
+        />
+        <span>às</span>
+        <input
+          type="time"
+          aria-label="Não incomodar até"
+          value={brief.quiet_to}
+          onChange={(e) => e.target.value && save({ quiet_to: e.target.value })}
+          className="rounded-md border border-input bg-transparent px-2 py-1"
+        />
+        <span className="text-xs text-muted-foreground">(ficam nas notificações, sem aviso)</span>
+      </div>
     </div>
   );
 }

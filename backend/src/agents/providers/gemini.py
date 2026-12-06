@@ -111,7 +111,7 @@ async def stream(
             if g.web and g.web.uri and not any(s["url"] == g.web.uri for s in sources):
                 sources.append({"title": g.web.title or g.web.uri, "url": g.web.uri})
         if chunk.usage_metadata and chunk.usage_metadata.total_token_count:
-            info["tokens"] = chunk.usage_metadata.total_token_count
+            _usage(info, chunk.usage_metadata)
         parts = cand.content.parts if cand and cand.content and cand.content.parts else []
         for part in parts:
             if part.function_call:
@@ -130,9 +130,30 @@ async def stream(
                 yield part.text
 
 
-async def complete(settings: Settings, prompt: str) -> str:
+def _usage(info: dict, meta) -> None:
+    total, prompt = meta.total_token_count or 0, getattr(meta, "prompt_token_count", 0) or 0
+    info.update(tokens=total, tokens_in=prompt, tokens_out=total - prompt)
+
+
+async def complete(settings: Settings, prompt: str, info: dict | None = None) -> str:
     response = await _client(settings).aio.models.generate_content(
         model=settings.chat_model, contents=prompt
+    )
+    if info is not None and getattr(response, "usage_metadata", None):
+        _usage(info, response.usage_metadata)
+    return (response.text or "").strip()
+
+
+async def transcribe(settings: Settings, audio: bytes, mime: str) -> str:
+    """A voice note, word for word (the channels: Telegram, WhatsApp...)."""
+    model = settings.chat_model if settings.chat_model.startswith("gemini") else "gemini-2.5-flash"
+    response = await _client(settings).aio.models.generate_content(
+        model=model,
+        contents=[
+            types.Part.from_bytes(data=audio, mime_type=mime),
+            "Transcreve esta nota de voz palavra por palavra, na língua em que foi dita. "
+            "Responde só com a transcrição; se não se ouvir ninguém, responde vazio.",
+        ],
     )
     return (response.text or "").strip()
 

@@ -116,7 +116,9 @@ export interface StageEngineOptions {
   onCaption?: (who: "user" | "assistant", text: string) => void; // what was just said
   onWake?: (listening: boolean) => void; // the wake phrase is being listened for
   onApproval?: (approval: Approval | null) => void; // an action asked by voice waits for a yes
+  onAnswer?: (id: string | null) => void; // the last answer saved (its 👍/👎)
   onShow?: (file: Shown | null) => void; // a file of the user's on the server, shown (null: closed)
+  onBrief?: (kind: "day" | "evening" | null) => void; // the brief's card while it is told
 }
 
 export class StageEngine {
@@ -177,7 +179,9 @@ export class StageEngine {
       onWakeListening: (on) => this.opts.onWake?.(on),
       runTool: (name, args) => this.runTool(name, args),
       onApproval: (approval) => this.opts.onApproval?.(approval),
+      onAnswer: (id) => this.opts.onAnswer?.(id),
       onShow: (file) => this.opts.onShow?.(file),
+      onBrief: (kind) => this.opts.onBrief?.(kind),
     });
   }
 
@@ -1177,6 +1181,7 @@ export class StageEngine {
       }
       case "clear_screen":
         this.opts.onShow?.(null);
+        this.opts.onBrief?.(null);
         this.applyCommands([{ a: "clear" }]);
         this.summonRing();
         return "ecrã limpo";

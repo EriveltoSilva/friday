@@ -1,0 +1,102 @@
+# The BAIO on a bank server: the database, the API (with its worker) and the web app, and,
+# optionally, the bank's own model on an NVIDIA GPU (vLLM or Ollama). See deploy/README.md.
+#
+#   cp deploy/.env.example deploy/.env      (and fill it in)
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#   docker compose -f deploy/docker-compose.yml --profile vllm up -d --build     with vLLM
+#   docker compose -f deploy/docker-compose.yml --profile ollama up -d --build   with Ollama
+#
+# Every image is pinned by digest (deploy/scripts/pin-images.sh refreshes them). Only the
+# web app is published, on 127.0.0.1 (a reverse proxy with the bank's certificate in front).
+name: baio
+
+services:
+  db:
+    image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baio
+      POSTGRES_PASSWORD: ${BAIO_DB_PASSWORD:?defina BAIO_DB_PASSWORD em deploy/.env}
+      POSTGRES_DB: baio
+    volumes:
+      - baio-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baio"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ../backend
+      args:
+        EXTRAS: ${BAIO_BACKEND_EXTRAS:-}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      BAIO_DATABASE_URL: postgresql+psycopg://baio:${BAIO_DB_PASSWORD}@db:5432/baio
+      BAIO_STATE_DIR: /app/data/state
+    volumes:
+      - baio-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BAIO_WEB_PORT:-3000}:3000"
+    depends_on:
+      - backend
+
+  # The bank's model, OpenAI-compatible: set BAIO_LOCAL_LLM_URL=http://vllm:8000/v1 in .env
+  vllm:
+    profiles: [vllm]
+    image: vllm/vllm-openai:v0.11.0@sha256:014a95f21c9edf6abe0aea6b07353f96baa4ec291c427bb1176dc7c93a85845c
+    restart: unless-stopped
+    # the model is read from the volume (scripts/download-model.sh): nothing is fetched at start
+    command: >-
+      --model /models/${BAIO_VLLM_MODEL:-Qwen3-8B} --served-model-name ${BAIO_VLLM_NAME:-qwen3-8b}
+      --enable-auto-tool-choice --tool-call-parser hermes
+      --max-model-len ${BAIO_VLLM_MAX_LEN:-32768}
+    environment:
+      HF_HUB_OFFLINE: "1"
+      VLLM_API_KEY: ${BAIO_LOCAL_LLM_KEY:-}  # the same key the API sends (empty: none)
+    volumes:
+      - baio-models:/models
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # ... or Ollama: BAIO_LOCAL_LLM_URL=http://ollama:11434/v1
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.30.10@sha256:bfc9c6d53cc6989aa5131a6fde6b162b2802d4d337657f3253b5f69579bddeee
+    restart: unless-stopped
+    volumes:
+      - baio-ollama:/root/.ollama
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  baio-db:
+  baio-data:
+  baio-models:
+  baio-ollama:

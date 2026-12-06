@@ -25,6 +25,7 @@ import {
   Shield,
   Sun,
   Trash2,
+  Plug,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -118,6 +119,14 @@ export function AppSidebar() {
               <Link href="/hoje" onClick={closeOnMobile}>
                 <Sun />
                 <span>O meu dia</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="O meu agente" isActive={pathname === "/meu-agente"}>
+              <Link href="/meu-agente" onClick={closeOnMobile}>
+                <Plug />
+                <span>O meu agente</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

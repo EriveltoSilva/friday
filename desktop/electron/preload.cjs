@@ -30,6 +30,12 @@ contextBridge.exposeInMainWorld("jarvis", {
     transcribe: (wav) => ipcRenderer.invoke("voice:local:transcribe", wav),
     speak: (text) => ipcRenderer.invoke("voice:local:speak", text),
   },
+  // "O meu agente": what is read on this PC (electron/connectors)
+  connectors: {
+    info: () => ipcRenderer.invoke("connectors:info"),
+    run: () => ipcRenderer.invoke("connectors:run"),
+    connect: (name) => ipcRenderer.invoke("connectors:connect", name),
+  },
   // this PC as one of the user's devices: the agent's hands (electron/device)
   device: {
     status: () => ipcRenderer.invoke("device:status"),
@@ -37,6 +43,7 @@ contextBridge.exposeInMainWorld("jarvis", {
     unpair: () => ipcRenderer.invoke("device:unpair"),
     stop: () => ipcRenderer.invoke("device:stop"),
     chooseFolder: () => ipcRenderer.invoke("device:choose-folder"),
+    ollama: () => ipcRenderer.invoke("device:ollama"),
   },
   // the tray and the global talk shortcut (electron/talk.mjs)
   talk: {
@@ -50,6 +57,11 @@ contextBridge.exposeInMainWorld("jarvis", {
       const listener = () => fn();
       ipcRenderer.on("talk:settings", listener);
       return () => ipcRenderer.removeListener("talk:settings", listener);
+    },
+    onDay: (fn) => {
+      const listener = () => fn();
+      ipcRenderer.on("talk:day", listener);
+      return () => ipcRenderer.removeListener("talk:day", listener);
     },
   },
 });

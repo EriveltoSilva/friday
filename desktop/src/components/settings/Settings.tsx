@@ -8,7 +8,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { lastError } from "@shared/errors.ts";
 import { cleanWakeName } from "@shared/voice/wake.ts";
+import { AdminSection } from "./AdminSection";
+import { AgentSection } from "./AgentSection";
 import { DeviceSection } from "./DeviceSection";
+import { LocalModelSection } from "./LocalModelSection";
+import { MemorySection } from "./MemorySection";
 import { type Talk, type UserSettings, loadSettings, loadVoices, saveSettings } from "@/lib/stage/talk";
 
 const MODES: [UserSettings["voice_mode"], string, string][] = [
@@ -205,7 +209,55 @@ export function Settings({ talk, onClose }: { talk: Talk; onClose: () => void })
         </div>
       </section>
 
+      {s.brief && (
+        <section>
+          <h3>O meu dia</h3>
+          <label className="choice">
+            <input type="checkbox" checked={s.brief.on_unlock} onChange={(e) => void save({ brief: { ...s.brief!, on_unlock: e.target.checked } })} />
+            <span>
+              Contar-mo ao abrir o PC <small>na primeira vez do dia que abres ou desbloqueias o PC</small>
+            </span>
+          </label>
+          <label className="choice">
+            <input type="checkbox" checked={s.brief.enabled} onChange={(e) => void save({ brief: { ...s.brief!, enabled: e.target.checked } })} />
+            <span>Preparar o resumo todos os dias às</span>
+            <input type="time" value={s.brief.at} aria-label="Hora do resumo" onChange={(e) => e.target.value && void save({ brief: { ...s.brief!, at: e.target.value } })} />
+          </label>
+          <label className="choice">
+            <input type="checkbox" checked={s.brief.evening} onChange={(e) => void save({ brief: { ...s.brief!, evening: e.target.checked } })} />
+            <span>Fecho do dia às</span>
+            <input
+              type="time"
+              value={s.brief.evening_at}
+              aria-label="Hora do fecho do dia"
+              onChange={(e) => e.target.value && void save({ brief: { ...s.brief!, evening_at: e.target.value } })}
+            />
+          </label>
+          <label className="choice">
+            <input type="checkbox" checked={s.brief.alerts} onChange={(e) => void save({ brief: { ...s.brief!, alerts: e.target.checked } })} />
+            <span>
+              Avisos durante o dia <small>reuniões, emails importantes, agentes que terminam</small>
+            </span>
+          </label>
+          <div className="row">
+            <span className="muted">Não incomodar das</span>
+            <input type="time" value={s.brief.quiet_from} aria-label="Não incomodar desde" onChange={(e) => e.target.value && void save({ brief: { ...s.brief!, quiet_from: e.target.value } })} />
+            <span className="muted">às</span>
+            <input type="time" value={s.brief.quiet_to} aria-label="Não incomodar até" onChange={(e) => e.target.value && void save({ brief: { ...s.brief!, quiet_to: e.target.value } })} />
+          </div>
+          <p className="muted">As secções, a cidade e os interesses mudam-se na web, em Definições → O meu dia.</p>
+        </section>
+      )}
+
+      <AgentSection off={s.skills_off ?? []} save={save} />
+
+      <MemorySection />
+
       <DeviceSection folders={s.pc_folders ?? []} save={save} />
+
+      <LocalModelSection chosen={s.local_model ?? ""} save={save} />
+
+      <AdminSection />
 
       <section>
         <h3>Ajuda</h3>

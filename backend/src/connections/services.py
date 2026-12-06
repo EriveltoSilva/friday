@@ -1,10 +1,9 @@
-"""MCP connections: added only when the user asks (the agent asks for their yes), used
-by the agent through tools/connections.py.
+"""MCP connections: added and removed only by the user (O meu agente: POST/DELETE
+/connections), used by the agent through tools/connections.py while they are on.
 
     add(...)          check the address, list its tools (triaged), keep it, the key sealed
     tools_of(...)     the tools a connection offers (refreshed)
     call(...)         call one; `read_only` calls refuse tools that act
-    remove(...)
 
 Tool descriptions are written by others: those that try to instruct the agent (the
 same screening as skills) are dropped. Reading is free; acting is always confirmed.
@@ -19,11 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.connections import client
 from src.connections.models import McpConnection
 from src.connections.repositories import ConnectionRepository
-from src.connections.schemas import ConnectionSummary, PatchConnectionRequest
+from src.connections.schemas import (
+    ConnectionSummary,
+    CreateConnectionRequest,
+    PatchConnectionRequest,
+)
 from src.core.addresses import metadata_host
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
-from src.core.exceptions import NotFoundException
+from src.core.exceptions import BadRequestException, NotFoundException
 from src.core.security import seal, unseal
 from src.identity.models import User
 from src.skills.screening import RULES
@@ -104,10 +107,8 @@ def _brief(t: dict) -> dict:
 
 async def _get(db: AsyncSession, user_id: uuid.UUID, name: str) -> McpConnection:
     conn = await ConnectionRepository(db).by_name(user_id, name.strip().lower())
-    if not conn:
+    if not conn or not conn.enabled:  # off: for the agent it doesn't exist
         raise ConnectionError_(f"não há nenhuma ligação chamada {name}")
-    if not conn.enabled:
-        raise ConnectionError_(f"a ligação {name} está desligada nas definições")
     return conn
 
 
@@ -154,20 +155,21 @@ async def call(
         return {"error": f"o servidor MCP falhou: {e}"}
 
 
-async def remove(db: AsyncSession, user_id: uuid.UUID, name: str) -> dict:
-    conn = await ConnectionRepository(db).by_name(user_id, name.strip().lower())
-    if not conn:
-        raise ConnectionError_(f"não há nenhuma ligação chamada {name}")
-    await db.delete(conn)
-    await db.commit()
-    return {"removed": conn.name}
-
-
 class ConnectionService:
     def __init__(self, db: AsyncSession, settings: Settings):
         self.db = db
         self.settings = settings
         self.connections = ConnectionRepository(db)
+
+    async def create(self, user: User, body: CreateConnectionRequest) -> ConnectionSummary:
+        try:
+            await add(self.db, self.settings, user.id, body.name, body.url, body.key)
+        except ConnectionError_ as e:
+            raise BadRequestException(str(e)) from e
+        conn = await self.connections.by_name(user.id, body.name.strip().lower())
+        return ConnectionSummary.model_validate(conn).model_copy(
+            update={"has_key": bool(conn.secret)}
+        )
 
     async def mine(self, user: User) -> list[ConnectionSummary]:
         return [

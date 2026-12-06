@@ -1,10 +1,11 @@
 // Talking to the BAIO from anywhere in Windows: the tray icon (it shows when the wake
 // phrase is being listened for: a red dot, and its tooltip says so) and the global talk
 // shortcut. The page tells this side its settings (talk:configure); this side tells the
-// page when the shortcut goes down or up (talk:key) and when Definições are asked for.
+// page when the shortcut goes down or up (talk:key), when Definições are asked for, and
+// when the PC is unlocked or wakes up (talk:day: the day's brief, if the user wants it).
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, Tray } from "electron";
 import { listen, stopListening } from "./shortcut.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,11 @@ export function setupTalk(trusted) {
     );
     return { shortcut: why ? "" : shortcut };
   });
+
+  // the day starts: the PC unlocked or woke up (the page tells the brief, once a day, if asked)
+  const dayStarts = () => page()?.webContents.send("talk:day");
+  powerMonitor.on("unlock-screen", dayStarts);
+  powerMonitor.on("resume", dayStarts);
 
   app.on("will-quit", () => stopListening());
 }

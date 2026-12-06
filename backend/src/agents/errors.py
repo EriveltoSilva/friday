@@ -79,6 +79,8 @@ NETWORK = _words(
 
 # (area, code, kind, match, line)
 RULES: list[tuple[str, str, str | None, Match, str]] = [
+    # the model on the user's PC (providers/pc.py): never handed to a cloud model
+    ("model", "E21", None, _words(r"pcmodelerror"), "O Ollama do teu PC não respondeu. Abre-o."),
     ("model", "E12", "credit", CREDIT, "Acabou o crédito deste modelo. Escolhe outro."),
     ("model", "E11", "limit", LIMIT, "Este modelo está sem quota. Escolhe outro ou espera."),
     ("model", "E10", "auth", AUTH, "A chave do modelo foi recusada. Avisa o administrador."),

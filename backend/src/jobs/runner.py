@@ -18,7 +18,7 @@ from pathlib import Path
 from src.agents import errors, loop, pages, runs, workspace
 from src.agents.enums import RunStatus
 from src.agents.repositories import RunRepository
-from src.agents.tools import ToolContext
+from src.agents.tools import ToolContext, available
 from src.core.config import Settings
 from src.core.database import get_sessionmaker, utcnow
 from src.identity.models import User
@@ -116,9 +116,10 @@ async def run(settings: Settings, agent_id: uuid.UUID, approve: bool | None = No
     else:
         run_ = await runs.start(s, a["chat"], a["user"], a["model"], "reject")
         state = loop.new_state()
+    hidden = await available.hidden(a["user"])
     ctx = ToolContext(
         s, a["user"], a["chat"], run_id=run_.id, area=a["area"], allowed=member.tools,
-        agent_id=agent_id, inbox=partial(_inbox, agent_id),
+        agent_id=agent_id, inbox=partial(_inbox, agent_id), hidden=hidden,
     )  # fmt: skip
     system = SYSTEM.format(
         user=a["name"], name=member.name, role=member.role, effort=EFFORT_NOTE[a["effort"]]

@@ -1,4 +1,5 @@
-"""What the BAIO knows about me: the user sees, writes, corrects and deletes it."""
+"""What the BAIO knows about me: the user sees, writes, corrects and deletes it, and
+reviews what was learned after reading others' words (untrusted) before it is used."""
 
 import uuid
 
@@ -10,6 +11,7 @@ from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession, utcnow
 from src.core.exceptions import BadRequestException, NotFoundException
 from src.identity.models import User
+from src.memories.enums import MemoryTrust
 from src.memories.models import UserMemory
 from src.memories.repositories import MemoryRepository
 from src.memories.schemas import CreateMemoryRequest, MemoryResponse, PatchMemoryRequest
@@ -24,6 +26,7 @@ def _response(m: UserMemory) -> MemoryResponse:
         content=m.content,
         pinned=m.pinned,
         learned=m.source_message_id is not None,
+        trust=m.trust,
         created_at=m.created_at,
         updated_at=m.updated_at,
         last_used_at=m.last_used_at,
@@ -47,8 +50,9 @@ class MemoryService:
 
     async def create_memory(self, user: User, body: CreateMemoryRequest) -> MemoryResponse:
         memory = await save_fact(
-            self.db, self.settings, user.id, body.content, body.category, pinned=body.pinned
-        )
+            self.db, self.settings, user.id, body.content, body.category, pinned=body.pinned,
+            trust=MemoryTrust.TRUSTED,
+        )  # fmt: skip
         if memory is None:
             raise BadRequestException(SENSITIVE)
         await self.db.commit()
@@ -64,10 +68,13 @@ class MemoryService:
                 raise BadRequestException(SENSITIVE)
             memory.content = body.content.strip()
             memory.embedding = await runtime.embed(self.settings, memory.content)
+            memory.trust = MemoryTrust.TRUSTED  # now in the user's own words
         if body.category is not None:
             memory.category = body.category
         if body.pinned is not None:
             memory.pinned = body.pinned
+        if body.trust is not None:
+            memory.trust = body.trust
         await self.db.commit()
         await self.db.refresh(memory)
         return _response(memory)

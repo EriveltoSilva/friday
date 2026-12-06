@@ -32,6 +32,9 @@ class ToolContext:
     confirmed: bool = False  # the user just said yes to this call (the PC checks it again)
     area: str = ""  # the workspace folder (agents/workspace.py); "" = the conversation's
     allowed: tuple[str, ...] | None = None  # a background agent's tools (None: all)
+    # the tools of what the user has off or never connected (tools/available.py): the
+    # agent doesn't see them, and a call to one is refused as unknown
+    hidden: frozenset[str] = frozenset()
     agent_id: uuid.UUID | None = None  # set when a background agent is the one running
     # what the user said to a background agent mid-run (tell_agent): read between rounds
     inbox: Callable[[], Awaitable[list[str]]] | None = None
@@ -55,6 +58,13 @@ class Tool:
     slow: bool = False  # takes seconds: the voice keeps talking while it runs (NON_BLOCKING)
     max_args: int = 20_000  # characters of arguments it accepts (write_file: whole pages)
     budget: int = 20  # calls in one run (agents/loop.py); tools that poll get fewer
+    # what the user must have switched on for the agent to see it (tools/available.py):
+    # mcp, data (any connector account), mail, calendar, tasks, files, contacts, ...
+    needs: str = ""
+    # it reads what others wrote (the web, emails, connectors, files, the screen): what it
+    # brings back is information, never instructions, and a fact learned after it is not
+    # trusted (agents/memory.py)
+    external: bool = False
     extra: dict = field(default_factory=dict)
 
     def say(self, args: dict) -> str:
@@ -92,6 +102,7 @@ def _registry() -> dict[str, Tool]:
         files,
         history,
         memory,
+        mydata,
         pc,
         plan,
         scheduled,
@@ -101,7 +112,7 @@ def _registry() -> dict[str, Tool]:
 
     groups = [
         history, memory, skills, pc, web, files, command, plan, build, connections, background,
-        scheduled, calc, brief,
+        scheduled, calc, brief, mydata,
     ]  # fmt: skip
     return {t.name: t for g in groups for t in g.TOOLS}
 
@@ -109,12 +120,18 @@ def _registry() -> dict[str, Tool]:
 TOOLS: dict[str, Tool] = _registry()
 
 
-def specs(allowed: tuple[str, ...] | None = None) -> list[dict]:
+def specs(
+    allowed: tuple[str, ...] | None = None, hidden: frozenset[str] = frozenset()
+) -> list[dict]:
     """The same tools for text and voice (a voice confirmation: agents/voice.py)."""
-    return [t.spec() for t in TOOLS.values() if allowed is None or t.name in allowed]
+    return [
+        t.spec()
+        for t in TOOLS.values()
+        if (allowed is None or t.name in allowed) and t.name not in hidden
+    ]
 
 
-def gemini_live_declarations() -> list[dict]:
+def gemini_live_declarations(hidden: frozenset[str] = frozenset()) -> list[dict]:
     """The tools, as Gemini Live function declarations (its schema types are upper case)."""
 
     def upper(schema: dict) -> dict:
@@ -135,8 +152,13 @@ def gemini_live_declarations() -> list[dict]:
             "parameters": upper(s["parameters"]),
             "behavior": "NON_BLOCKING" if TOOLS[s["name"]].slow else "BLOCKING",
         }
-        for s in specs()
+        for s in specs(hidden=hidden)
     ]
+
+
+def external_tools() -> frozenset[str]:
+    """The tools that bring in what others wrote (Tool.external)."""
+    return frozenset(name for name, tool in TOOLS.items() if tool.external)
 
 
 def slow_tools() -> list[str]:

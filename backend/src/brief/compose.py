@@ -26,7 +26,7 @@ NUMBER = re.compile(r"\d+(?:[:h.,]\d+)?")
 FREE_NUMBERS = 12  # small counts ("3 agentes") are the writer's own
 SPOKEN_WORDS = 230  # ~90 seconds
 
-PROMPT = """És o assistente pessoal de {name} e fazes-lhe o resumo do dia ({when}).
+PROMPT = """És o assistente pessoal de {name} e fazes-lhe {what} ({when}).
 Recebes os factos, já recolhidos, por secções. Cada linha começa pelo id da origem entre [ ].
 
 Regras:
@@ -54,6 +54,13 @@ RETRY = """
 
 Na versão anterior havia números ou horas que não estão nos factos: {wrong}. Escreve de novo
 sem eles, usando só os factos."""
+
+
+WHAT = {
+    "day": "o resumo do dia",
+    "evening": "o fecho do dia: o que ficou feito, o que fica para amanhã e a primeira coisa de "
+    "amanhã",
+}
 
 
 def greeting(now: dt.datetime) -> str:
@@ -109,11 +116,14 @@ def trim_spoken(text: str, words: int = SPOKEN_WORDS) -> str:
     return " ".join(out) or " ".join(text.split()[:words])
 
 
-def plain(sections: list[BriefSection], name: str, now: dt.datetime) -> tuple[str, str]:
+def plain(
+    sections: list[BriefSection], name: str, now: dt.datetime, kind: str = "day"
+) -> tuple[str, str]:
     """The brief without a model: the same facts, in a fixed shape."""
     hello = f"{greeting(now)}, {name}."
     if not any(s.items for s in sections):
-        quiet = f"{hello} Hoje não há nada à tua espera."
+        nothing = "Hoje não há nada à tua espera." if kind == "day" else "Nada fica para amanhã."
+        quiet = f"{hello} {nothing}"
         errors = [s.error for s in sections if s.error]
         tail = f" ({'; '.join(errors)})" if errors else ""
         return quiet + tail, quiet + tail
@@ -137,13 +147,18 @@ def plain(sections: list[BriefSection], name: str, now: dt.datetime) -> tuple[st
 
 
 async def write(
-    settings: Settings, sections: list[BriefSection], name: str, now: dt.datetime
+    settings: Settings,
+    sections: list[BriefSection],
+    name: str,
+    now: dt.datetime,
+    kind: str = "day",
 ) -> tuple[str, str, str]:
     known = facts(sections)
     if not any(s.items for s in sections):
-        return (*plain(sections, name, now), "")
+        return (*plain(sections, name, now, kind), "")
     prompt = PROMPT.format(
         name=name,
+        what=WHAT[kind],
         when=f"{now:%d/%m/%Y %H:%M}",
         greeting=greeting(now),
         written=WRITTEN,
@@ -164,4 +179,4 @@ async def write(
             return written, trim_spoken(spoken), model_name(settings)
         log.info("resumo do dia: números fora dos factos (%s), tentativa %s", wrong, attempt + 1)
         prompt += RETRY.format(wrong=", ".join(wrong))
-    return (*plain(sections, name, now), "")
+    return (*plain(sections, name, now, kind), "")

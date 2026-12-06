@@ -191,3 +191,51 @@ body,
 .settings h4 { margin: 12px 0 4px; font-size: 13px; }
 .settings .folders { list-style: none; padding: 0; margin: 4px 0 8px; }
 .settings .folders code { font-size: 12px; }
+
+/* Definições → Administração (admins): Uso and Qualidade in short */
+.settings .admin h4 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.settings .admin p {
+  margin: 4px 0;
+}
+.settings .admin table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.settings .admin td {
+  padding: 3px 4px;
+  border-top: 1px solid #ecfffa1a;
+}
+.settings .admin td + td {
+  text-align: right;
+  white-space: nowrap;
+}
+.settings .admin .near {
+  color: #f5c46b;
+}
+.settings .admin .over,
+.settings .admin .warn {
+  color: #ff8f8f;
+}
+.settings .admin button.run {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 8px;
+  text-align: left;
+  font-size: 12px;
+}
+.settings .admin .timeline {
+  padding: 4px 10px 6px;
+}
+.settings .admin select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid #ecfffa33;
+  background: transparent;
+  color: inherit;
+}

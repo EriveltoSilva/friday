@@ -25,6 +25,7 @@ import { AgentsPanel } from "@/components/agents-panel";
 import { Answer, ConfirmCard, ProgressCard, VoiceMark } from "@/components/answer";
 import { ArtifactCard, ArtifactPanel, isPage, pagesWritten, type WorkFile } from "@/components/artifact-panel";
 import { ChatFiles } from "@/components/chat-files";
+import { BriefCard } from "@/components/brief-card";
 import { PagePreview } from "@/components/page-preview";
 import { useApp } from "@/components/app-shell";
 import { Composer } from "@/components/composer";
@@ -119,12 +120,15 @@ export function ChatRoom() {
   );
   // open_file: a file of mine from any conversation, project or agent, shown here
   const [opened, setOpened] = useState<ShownFile | null>(null);
+  const [briefShown, setBriefShown] = useState<"day" | "evening" | null>(null); // daily_brief by voice
+  const closeBrief = useCallback(() => setBriefShown(null), []);
   const voice = useVoice({
     chatId: id,
     onTurn: saveTurn,
     onEnd: endCall,
     ask: (text, onEvent) => askRef.current(text, onEvent),
     onShow: setOpened,
+    onBrief: setBriefShown,
   });
 
   // a procedure learned during a call: the voice mentions it at a calm moment
@@ -240,6 +244,21 @@ export function ChatRoom() {
       }, 3_000);
     },
     [id, note, voiceStatus],
+  );
+
+  /** 👍/👎 on an answer: shown at once, put back if the server says no. */
+  const rate = useCallback(
+    (messageId: string, rating: number) => {
+      const set = (r: number | null) =>
+        setMessages((all) => all?.map((x) => (x.id === messageId ? { ...x, rating: r } : x)) ?? all);
+      const before = messages?.find((x) => x.id === messageId)?.rating ?? null;
+      set(rating || null);
+      api<Message>(`/chats/${id}/messages/${messageId}/rating`, {
+        method: "POST",
+        body: JSON.stringify({ rating }),
+      }).catch(() => set(before));
+    },
+    [id, messages],
   );
 
   const retry = useCallback(() => {
@@ -381,6 +400,8 @@ export function ChatRoom() {
                   tools={m.tool_calls}
                   voice={m.voice}
                   onRetry={canRetry && !draft && m === lastAnswer && m === messages.at(-1) && !m.voice ? retry : undefined}
+                  rating={m.rating}
+                  onRate={(rating) => rate(m.id, rating)}
                 />
                 {pagesWritten(m.tool_calls, chatFiles).map((path) => (
                   <div key={path} className="pl-11">
@@ -473,6 +494,7 @@ export function ChatRoom() {
       </div>
     </div>
     <ArtifactPanel chatId={id} path={artifact.path} open={artifact.open} version={filesVersion} onClose={closeArtifact} />
+    {briefShown && <BriefCard kind={briefShown} onClose={closeBrief} />}
     {opened && (
       <PagePreview path={shownUrl(opened)} name={opened.name} plain={!opened.page} onClose={() => setOpened(null)} />
     )}

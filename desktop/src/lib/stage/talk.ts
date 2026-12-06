@@ -8,6 +8,8 @@
  *   - the global talk shortcut (electron/shortcut.mjs): hold to talk, tap for hands-free
  *   - the same tools as the text agent: the stage's own run here (StageEngine.runTool),
  *     every other one on the server (POST /voice/tools), checked and recorded like text
+ *   - the day: the brief's card while it is told (onBrief); told on the first opening or
+ *     unlocking of the PC each day when the user asks for it (Definições → O meu dia)
  *   - open_file: a file of the user's on the server (a page from a past conversation) is
  *     shown on the stage (onShow)
  *   - an action that needs the user's yes waits (onApproval: the stage shows the question
@@ -23,6 +25,7 @@ import { VoiceHistory, classicHooks, stageToken } from "./calls";
 import { connectGemini, LiveVoice } from "./live";
 import { WakeListener } from "./wake";
 
+const DAY_TOLD = "baio:day-told"; // the day the brief was told on opening the PC
 const TAP_MS = 250; // shorter: a tap (hands-free); longer: hold to talk
 // carried out here, by the stage (backend/src/voice/tools.py); the rest go to the server
 const STAGE_TOOLS = new Set([
@@ -43,7 +46,28 @@ export interface Approval {
   what: string;
 }
 
-type ToolResult = { needs_confirmation?: boolean; confirm_id?: string; what?: string; error?: string; show?: Shown };
+type ToolResult = {
+  needs_confirmation?: boolean;
+  confirm_id?: string;
+  what?: string;
+  error?: string;
+  show?: Shown;
+  show_brief?: "day" | "evening";
+};
+
+/** The day's brief settings the desktop uses (the rest are edited on the web). */
+export interface BriefPrefs {
+  enabled: boolean;
+  at: string;
+  city: string;
+  on_unlock: boolean;
+  evening: boolean;
+  evening_at: string;
+  alerts: boolean;
+  quiet_from: string;
+  quiet_to: string;
+  [key: string]: unknown;
+}
 
 export interface UserSettings {
   voice_mode: "live" | "classic" | "auto";
@@ -54,6 +78,9 @@ export interface UserSettings {
   learn_skills: boolean;
   intro_done: boolean;
   pc_folders: string[];
+  brief?: BriefPrefs;
+  skills_off?: string[]; // procedures switched off (slugs)
+  local_model?: string; // this PC's Ollama model for the conversations ("" = the server's)
 }
 
 export interface TalkHooks {
@@ -64,6 +91,8 @@ export interface TalkHooks {
   runTool: (name: string, args: Record<string, unknown>) => Promise<unknown>;
   onApproval: (approval: Approval | null) => void;
   onShow: (file: Shown) => void;
+  onBrief: (kind: "day" | "evening") => void;
+  onAnswer?: (id: string | null) => void; // the last answer saved: 👍/👎 on the stage
 }
 
 /** What the main process offers the stage for talking (preload.cjs). */
@@ -71,6 +100,7 @@ interface DesktopTalk {
   configure(c: { shortcut: string; wake: boolean; listening: boolean; name: string }): Promise<void>;
   onKey(fn: (down: boolean) => void): () => void;
   onOpenSettings(fn: () => void): () => void;
+  onDay(fn: () => void): () => void;
 }
 const desktopTalk = (): DesktopTalk | undefined => (window as { jarvis?: { talk?: DesktopTalk } }).jarvis?.talk;
 
@@ -120,6 +150,7 @@ export class Talk {
 
   constructor(hooks: TalkHooks) {
     this.hooks = hooks;
+    this.calls.onAnswer = (id) => hooks.onAnswer?.(id);
     const shown = {
       onPresence: hooks.onPresence,
       onCaption: (who: "user" | "assistant", text: string) => {
@@ -163,7 +194,20 @@ export class Talk {
       },
     });
     const talk = desktopTalk();
-    if (talk) this.unlisten.push(talk.onKey((down) => (down ? this.press() : this.release())));
+    if (talk) {
+      this.unlisten.push(talk.onKey((down) => (down ? this.press() : this.release())));
+      this.unlisten.push(talk.onDay(() => void this.dayStarts()));
+    }
+  }
+
+  /** The PC opened or was unlocked: the first time each day, the brief (if asked). */
+  async dayStarts(): Promise<void> {
+    if (!this.settings) this.settings = await loadSettings();
+    const today = new Date().toLocaleDateString("sv"); // YYYY-MM-DD, local
+    if (!this.settings?.brief?.on_unlock || localStorage.getItem(DAY_TOLD) === today) return;
+    localStorage.setItem(DAY_TOLD, today);
+    this.hooks.onBrief("day");
+    if (this.status === "off") void this.start("O meu dia: faz-me o resumo do dia.");
   }
 
   get status(): LiveStatus {
@@ -212,7 +256,10 @@ export class Talk {
   async start(first = ""): Promise<void> {
     if (this.status !== "off") return;
     if (!this.settings) this.settings = await loadSettings();
-    this.current = this.settings?.voice_mode === "classic" ? this.classic : this.live;
+    // the local model answers through the text agent: the classic voice (Live is Gemini's)
+    this.calls.model = this.settings?.local_model ? `pc:${this.settings.local_model}` : null;
+    const classic = this.settings?.voice_mode === "classic" || !!this.settings?.local_model;
+    this.current = classic ? this.classic : this.live;
     await this.current.start();
     if (first) this.ask(first, first);
   }
@@ -264,12 +311,18 @@ export class Talk {
     if (!res.ok) return { error: typeof body?.detail === "string" ? body.detail : `HTTP ${res.status}` };
     const result = body.result as ToolResult;
     if (result.show) this.hooks.onShow(result.show);
+    if (result.show_brief) this.hooks.onBrief(result.show_brief);
     if (result.needs_confirmation && result.confirm_id) this.setApproval({ id: result.confirm_id, what: result.what ?? "" });
     else if (name === "confirm_action" && !result.error?.includes("pergunta outra vez")) this.setApproval(null);
     return result;
   }
 
   /** Aprovo / Nego pressed on the stage: the click is the answer; the model hears how it went. */
+  /** 👍/👎 on the last answer (1, -1, or 0 to take it back). */
+  rate(rating: number): Promise<void> {
+    return this.calls.rate(rating);
+  }
+
   async answer(approve: boolean): Promise<void> {
     const approval = this.approval;
     if (!approval) return;

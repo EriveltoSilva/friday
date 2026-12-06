@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
     "smoke:hands": "node electron/device/smoke.mjs",
-    "test": "node --experimental-strip-types --test electron/*.test.mjs electron/voice/*.test.mjs electron/device/*.test.mjs ../shared/*.test.ts ../shared/voice/*.test.ts",
+    "test": "node --experimental-strip-types --test electron/*.test.mjs electron/voice/*.test.mjs electron/device/*.test.mjs electron/connectors/*.test.mjs ../shared/*.test.ts ../shared/voice/*.test.ts",
     "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {

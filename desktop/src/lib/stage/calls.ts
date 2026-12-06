@@ -26,22 +26,49 @@ export const stageToken = () => postJson<{ token: string; model: string; slow?: 
 
 export class VoiceHistory {
   chatId: string | null = null;
+  // the last answer saved, for its 👍/👎 (the admin's Qualidade tab counts them)
+  lastAnswer: string | null = null;
+  onAnswer: (id: string | null) => void = () => {};
+  // the conversation's model: "pc:<name>" when the user chose this PC's Ollama (Definições)
+  model: string | null = null;
   private startedAt = "";
   private queue: Promise<void> = Promise.resolve(); // turns are saved one at a time, in order
+
+  /** What a new conversation is created with. */
+  body(): { model?: string } {
+    return this.model ? { model: this.model } : {};
+  }
 
   /** A call starts: its turns go into a new conversation. */
   begin(): void {
     this.chatId = null;
+    this.answered(null);
     this.startedAt = new Date().toISOString();
   }
 
   turn(user: string, assistant: string): void {
     this.queue = this.queue
       .then(async () => {
-        if (!this.chatId) this.chatId = (await postJson<{ id: string }>("/chats", {})).id;
-        await postJson(`/chats/${this.chatId}/voice`, { user, assistant });
+        if (!this.chatId) this.chatId = (await postJson<{ id: string }>("/chats", this.body())).id;
+        const saved = await postJson<{ messages?: { id: string; role: string }[] }>(`/chats/${this.chatId}/voice`, {
+          user,
+          assistant,
+        });
+        const answer = saved.messages?.filter((m) => m.role === "assistant").at(-1);
+        if (answer) this.answered(answer.id);
       })
       .catch((err) => console.warn("voz: não guardei a volta", err));
+  }
+
+  answered(id: string | null): void {
+    this.lastAnswer = id;
+    this.onAnswer(id);
+  }
+
+  /** 👍 (1), 👎 (-1) or taken back (0) on the last answer. */
+  async rate(rating: number): Promise<void> {
+    if (!this.chatId || !this.lastAnswer) return;
+    await postJson(`/chats/${this.chatId}/messages/${this.lastAnswer}/rating`, { rating });
   }
 
   /** The call ended: once every turn is saved, the memory pass over them. */
@@ -106,14 +133,19 @@ export function classicHooks(calls: VoiceHistory): Pick<ClassicHooks, "transcrib
       return said?.wav ? (said.wav.buffer.slice(said.wav.byteOffset, said.wav.byteOffset + said.wav.byteLength) as ArrayBuffer) : null;
     },
     ask: async (text, onEvent) => {
-      if (!calls.chatId) calls.chatId = (await postJson<{ id: string }>("/chats", {})).id;
-      await streamEvents(`/chats/${calls.chatId}/messages`, { content: text }, onEvent);
+      if (!calls.chatId) calls.chatId = (await postJson<{ id: string }>("/chats", calls.body())).id;
+      await streamEvents(`/chats/${calls.chatId}/messages`, { content: text }, onEvent, (id) => calls.answered(id));
     },
   };
 }
 
 /** POST to an answer endpoint and hand on the events the voice cares about. */
-async function streamEvents(path: string, body: unknown, onEvent: (e: ClassicEvent) => void): Promise<void> {
+async function streamEvents(
+  path: string,
+  body: unknown,
+  onEvent: (e: ClassicEvent) => void,
+  onSaved: (messageId: string) => void = () => {},
+): Promise<void> {
   const res = await fetch(API_BASE + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -135,6 +167,7 @@ async function streamEvents(path: string, body: unknown, onEvent: (e: ClassicEve
       if (e.type === "delta") onEvent({ type: "delta", text: e.text });
       else if (e.type === "confirm") onEvent({ type: "confirm", label: e.call.label });
       else if (e.type === "error") onEvent({ type: "error", detail: e.detail });
+      else if (e.type === "done" && e.message?.id) onSaved(e.message.id);
     }
   }
 }

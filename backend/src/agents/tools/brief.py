@@ -15,8 +15,9 @@ from src.agents.enums import Channel, Risk
 from src.agents.tools import Tool, ToolContext
 from src.core.database import get_sessionmaker
 from src.core.exceptions import AppException, NotFoundException
+from src.identity.schemas import BRIEF_SECTIONS
 
-SECTIONS = ["attention", "baio", "reminders", "weather", "news"]
+SECTIONS = list(BRIEF_SECTIONS)
 
 
 def _items(sections) -> list[dict]:
@@ -52,13 +53,16 @@ async def daily_brief(ctx: ToolContext, args: dict) -> dict:
         return {"error": e.detail}
     async with db:
         try:
-            if only:
+            kind = "evening" if args.get("evening") else "day"
+            if only and kind == "day":
                 return {"sections": _items(await service.partial(user, only))}
-            brief = await service.today(user, bool(args.get("refresh")))
+            brief = await service.today(user, bool(args.get("refresh")), kind)
         except AppException as e:
             return {"error": e.detail}
     out = {
         "day": brief.day.isoformat(),
+        "kind": brief.kind,
+        "show_brief": brief.kind,  # the app shows its card while the voice tells it
         "made_at": brief.updated_at.isoformat(),
         "sections": _items(brief.sections),
         "_como": "conta-o com as tuas palavras, curto; para um ponto em detalhe usa brief_item(id)",
@@ -94,6 +98,23 @@ async def weather(ctx: ToolContext, args: dict) -> dict:
         return await weather_api.forecast(city, int(args.get("days") or 1))
     except (weather_api.WeatherError, ValueError) as e:
         return {"error": str(e)}
+
+
+async def holidays(ctx: ToolContext, args: dict) -> dict:
+    from src.brief import holidays as days
+    from src.brief.services import prefs_of
+
+    country = str(args.get("country") or "").strip().upper()
+    if not country:
+        async with get_sessionmaker()() as db:
+            country = (await prefs_of(db, ctx.user_id)).country
+    year = int(args.get("year") or dt.date.today().year)
+    try:
+        found = await days.of_year(year, country)
+    except days.HolidayError as e:
+        return {"error": str(e)}
+    return {"country": country, "year": year,
+            "holidays": [{"date": d.isoformat(), "name": n} for d, n in found]}  # fmt: skip
 
 
 async def my_activity(ctx: ToolContext, args: dict) -> dict:
@@ -157,13 +178,15 @@ def _obj(properties: dict, required: list[str] | None = None) -> dict:
 TOOLS = [
     Tool(
         name="daily_brief",
+        external=True,
         description=(
             "O resumo do dia do utilizador: o que espera por ele, o que o BAIO fez e tem "
             "agendado, lembretes, o tempo e notícias dos interesses dele. Usa quando ele diz "
             "«briefing», «bom dia», «o que tenho hoje?», «resumo do dia», ou chama o "
             "assistente pelo nome e pede o dia dele. Pedir outra vez no mesmo dia dá o mesmo "
             "(refresh=true faz de novo). Para só uma parte («e o tempo?», «o que está à minha "
-            "espera?»), passa sections. Cada ponto tem um id para brief_item."
+            "espera?»), passa sections. Cada ponto tem um id para brief_item. Ao fim do dia "
+            "(«fecho do dia», «o que fiz hoje?», «o que fica para amanhã?»), evening=true."
         ),
         parameters=_obj(
             {
@@ -173,15 +196,22 @@ TOOLS = [
                     "description": "só estas secções (agora, sem guardar)",
                 },
                 "refresh": {"type": "boolean", "description": "fazer de novo (atualiza)"},
+                "evening": {
+                    "type": "boolean",
+                    "description": "o fecho do dia: feito hoje, fica para amanhã, a primeira coisa",
+                },
             }
         ),
         risk=Risk.READ,
         run=daily_brief,
-        label=lambda args: "Preparei o resumo do dia",
+        label=lambda args: (
+            "Preparei o fecho do dia" if args.get("evening") else "Preparei o resumo do dia"
+        ),
         slow=True,
     ),
     Tool(
         name="brief_item",
+        external=True,
         description=(
             "Um ponto do resumo do dia em detalhe, lido de novo da origem: o relatório e o "
             "erro de um agente, o que uma confirmação espera, um agendamento, um lembrete, a "
@@ -217,6 +247,19 @@ TOOLS = [
         run=weather,
         label=lambda args: f"Vi o tempo{' em ' + str(args['city']) if args.get('city') else ''}",
         slow=True,
+    ),
+    Tool(
+        name="holidays",
+        description=(
+            "Os feriados de um ano (por omissão este) e de um país (código de 2 letras; por "
+            "omissão o do utilizador, Angola): para o resumo e para marcar reuniões."
+        ),
+        parameters=_obj({"year": {"type": "integer"}, "country": {"type": "string"}}),
+        risk=Risk.READ,
+        run=holidays,
+        label=lambda args: (
+            f"Vi os feriados{' de ' + str(args['country']) if args.get('country') else ''}"
+        ),
     ),
     Tool(
         name="my_activity",
