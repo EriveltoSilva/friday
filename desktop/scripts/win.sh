@@ -35,7 +35,9 @@ app="$root/app"
 rm -rf "$app"
 mkdir -p "$app/electron"
 printf '{ "name": "jarvis-desktop", "main": "electron/main.mjs" }\n' >"$app/package.json"
-cp electron/*.mjs electron/*.cjs "$app/electron/"
+# the whole main process: its folders too (device/, voice/, assets/), not its tests
+cp -r electron/. "$app/electron/"
+find "$app/electron" -name '*.test.mjs' -delete
 args=("$win_root\\app")
 if [ "$mode" = dev ]; then
   args+=("--dev-url=$url")
