@@ -138,8 +138,6 @@ class Settings(BaseSettings):
     engine_memory: str = "2g"
     engine_cpus: str = "2"
     builder_timeout_s: int = 900
-    # MCP connections: remote https servers; http and this machine only for development
-    mcp_allow_local: bool = False
 
     # ---------------------------------------------------------------- the stage (local PC)
     # Folders of markdown notes (an Obsidian vault works as-is).

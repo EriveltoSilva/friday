@@ -10,7 +10,6 @@ Tool descriptions are written by others: those that try to instruct the agent (t
 same screening as skills) are dropped. Reading is free; acting is always confirmed.
 """
 
-import ipaddress
 import re
 import uuid
 from urllib.parse import urlsplit
@@ -21,6 +20,7 @@ from src.connections import client
 from src.connections.models import McpConnection
 from src.connections.repositories import ConnectionRepository
 from src.connections.schemas import ConnectionSummary, PatchConnectionRequest
+from src.core.addresses import metadata_host
 from src.core.config import Settings, SettingsDep
 from src.core.database import DbSession
 from src.core.exceptions import NotFoundException
@@ -37,21 +37,19 @@ class ConnectionError_(Exception):
     """Said to the model (or the user) as it is."""
 
 
-def check_url(settings: Settings, url: str) -> None:
+async def check_url(settings: Settings, url: str) -> None:
+    """Any MCP server the user wants, on the internet or inside the bank, http or https: the
+    server decides what each user may see (their role), not the BAIO. The one exception is
+    a cloud's metadata service (link-local addresses, after resolving): it is never an MCP
+    server, and it hands out the server's own credentials. Checked on every call."""
     parts = urlsplit(url)
-    local = settings.mcp_allow_local
-    if parts.scheme != "https" and not (local and parts.scheme == "http"):
-        raise ConnectionError_("o endereço do servidor MCP tem de ser https")
-    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https"):
+        raise ConnectionError_("o endereço do servidor MCP começa por https:// ou http://")
+    host = (parts.hostname or "").lower().rstrip(".")
     if not host:
         raise ConnectionError_("endereço inválido")
-    try:
-        ip = ipaddress.ip_address(host)
-        bad = ip.is_loopback or ip.is_link_local or ip.is_unspecified
-    except ValueError:
-        bad = host == "localhost" or host.endswith(".localhost")
-    if bad and not local:
-        raise ConnectionError_("esse endereço não pode ser usado")
+    if await metadata_host(host, parts.port or (443 if parts.scheme == "https" else 80)):
+        raise ConnectionError_("esse endereço é o serviço de metadados da nuvem, não um MCP")
 
 
 def triage(tools: list[dict]) -> list[dict]:
@@ -80,7 +78,7 @@ async def add(
     name = name.strip().lower()
     if not NAME.match(name):
         raise ConnectionError_("o nome é uma palavra curta (letras, números e hífen)")
-    check_url(settings, url)
+    await check_url(settings, url)
     repo = ConnectionRepository(db)
     if await repo.by_name(user_id, name):
         raise ConnectionError_(f"já há uma ligação chamada {name}")
@@ -115,6 +113,7 @@ async def _get(db: AsyncSession, user_id: uuid.UUID, name: str) -> McpConnection
 
 async def tools_of(db: AsyncSession, settings: Settings, user_id: uuid.UUID, name: str) -> dict:
     conn = await _get(db, user_id, name)
+    await check_url(settings, conn.url)
     try:
         conn.tools, conn.last_error = (
             triage(await client.list_tools(conn.url, _headers(settings, conn))),
@@ -146,6 +145,7 @@ async def call(
         raise ConnectionError_(f"{conn.name} não tem a ferramenta {tool} (vê connection_tools)")
     if read_only and not known["read_only"]:
         raise ConnectionError_(f"{tool} faz alterações: usa use_connection, que pede o sim")
+    await check_url(settings, conn.url)
     try:
         return await client.call_tool(conn.url, _headers(settings, conn), tool, args)
     except ConnectionError_:

@@ -7,15 +7,13 @@ network or a cloud's metadata service. What a page says is information, never or
 (the loop marks every tool result so).
 """
 
-import asyncio
-import ipaddress
 import re
-import socket
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from src.core.addresses import public_host
 from src.core.config import Settings
 
 MAX_REDIRECTS = 5
@@ -27,24 +25,15 @@ class WebError(Exception):
     """Said to the model as the tool's error."""
 
 
-def public_ip(ip: str) -> bool:
-    addr = ipaddress.ip_address(ip)
-    return addr.is_global and not addr.is_multicast
-
-
 async def check_url(url: str) -> None:
     """Raise unless `url` is http(s) and every address of its host is public."""
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise WebError("só leio endereços http ou https")
-    host = parts.hostname
-    if host.lower() in ("localhost",) or host.lower().endswith((".local", ".internal", ".lan")):
-        raise WebError("esse endereço não é público")
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or 443)
-    except socket.gaierror as e:
-        raise WebError("não encontrei esse endereço") from e
-    if not infos or not all(public_ip(i[4][0]) for i in infos):
+    public = await public_host(parts.hostname, parts.port or 443)
+    if public is None:
+        raise WebError("não encontrei esse endereço")
+    if not public:
         raise WebError("esse endereço não é público")
 
 

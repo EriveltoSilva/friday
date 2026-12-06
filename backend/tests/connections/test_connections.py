@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from src.agents.policy import decide
 from src.agents.tools import TOOLS, ToolContext
 from src.connections import services
+from src.core import addresses
 from src.core.config import Settings
 from src.core.security import seal, unseal
 from tests.conftest import signup
@@ -68,24 +69,58 @@ def test_seal():
     assert unseal(other, token) is None
 
 
-def test_addresses():
+async def test_addresses(monkeypatch):
+    """Any MCP server the user wants, inside the bank too; never the cloud's metadata."""
+    ips = {"mcp.linear.app": "93.184.216.34", "mcp.bai.ao": "10.0.0.5", "meta.x": "169.254.169.254"}
+
+    async def resolve(self, host, port, *a, **k):
+        if host.replace(".", "").isdigit():
+            return [(2, 1, 6, "", (host, port))]  # a number is itself
+        if host not in ips:
+            raise socket.gaierror
+        return [(2, 1, 6, "", (ips[host], port))]
+
+    monkeypatch.setattr("asyncio.unix_events._UnixSelectorEventLoop.getaddrinfo", resolve)
     s = Settings()
-    for bad in [
-        "http://mcp.linear.app/mcp",
-        "https://127.0.0.1/mcp",
-        "https://localhost/x",
-        "https:///x",
+    for good in [
+        "https://mcp.linear.app/mcp",
+        "https://mcp.bai.ao/mcp",
+        "http://mcp.bai.ao:8080/mcp",
+        "http://127.0.0.1:9/mcp",
+        "https://nada.ao/mcp",  # doesn't resolve: the call says so later
     ]:
-        with pytest.raises(services.ConnectionError_):
-            services.check_url(s, bad)
-    services.check_url(s, "https://mcp.linear.app/mcp")
-    services.check_url(Settings(mcp_allow_local=True), "http://127.0.0.1:9/mcp")
+        await services.check_url(s, good)
+    for bad, why in [
+        ("ftp://mcp.linear.app/mcp", "https://"),
+        ("https:///x", "inválido"),
+        ("http://169.254.169.254/latest", "metadados"),
+        ("https://meta.x/mcp", "metadados"),
+    ]:
+        with pytest.raises(services.ConnectionError_, match=why):
+            await services.check_url(s, bad)
+    assert addresses._v4("::ffff:169.254.169.254").is_link_local  # hidden in IPv6 too
+
+
+def test_public_ip():
+    for ip in [
+        "10.0.0.5", "192.168.1.1", "172.16.0.1", "127.0.0.1", "169.254.169.254", "100.64.0.1",
+        "0.0.0.0", "::1", "fe80::1%eth0", "fc00::1", "::ffff:10.0.0.5", "2002:a00:5::",
+        "64:ff9b::7f00:1", "224.0.0.1",
+    ]:  # fmt: skip
+        assert not addresses.public_ip(ip), ip
+    for ip in ["93.184.216.34", "2606:4700::1111", "::ffff:93.184.216.34", "64:ff9b::5db8:d822"]:
+        assert addresses.public_ip(ip), ip
+
+
+async def test_disguised_numbers_are_what_they_reach():
+    for host in ["2130706433", "0x7f.1", "127.1"]:  # all 127.0.0.1 to the resolver
+        assert await addresses.public_host(host) is False
 
 
 async def test_connect_read_act_remove(settings, client, mcp_url):
     auth = await signup(client)
     user_id = (await client.get("/auth/me", headers=auth)).json()["id"]
-    s = settings.model_copy(update={"mcp_allow_local": True})
+    s = settings
     ctx = ToolContext(s, uuid.UUID(user_id), None)
     run = lambda tool_name, **a: TOOLS[tool_name].run(ctx, a)  # noqa: E731
 
@@ -149,7 +184,7 @@ async def test_connect_read_act_remove(settings, client, mcp_url):
 async def test_a_key_that_no_longer_opens(settings, client, mcp_url):
     auth = await signup(client)
     user_id = uuid.UUID((await client.get("/auth/me", headers=auth)).json()["id"])
-    s = settings.model_copy(update={"mcp_allow_local": True})
+    s = settings
     from src.core.database import get_sessionmaker
 
     async with get_sessionmaker()() as db:
@@ -163,7 +198,7 @@ async def test_a_key_that_no_longer_opens(settings, client, mcp_url):
 async def test_too_many(settings, client, mcp_url, monkeypatch):
     auth = await signup(client)
     user_id = uuid.UUID((await client.get("/auth/me", headers=auth)).json()["id"])
-    s = settings.model_copy(update={"mcp_allow_local": True})
+    s = settings
     monkeypatch.setattr(services, "MAX_CONNECTIONS", 1)
     from src.core.database import get_sessionmaker
 
