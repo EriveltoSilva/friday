@@ -5,7 +5,11 @@ implementada e testada (regra do `backend/CLAUDE.md`). Datas e ordem dentro de c
 validar com a equipa.
 
 O que vamos trazer do Jarvis (voz local, palavra de ativação, skills aprendidas, política das ferramentas,
-controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
+controlo do PC...) tem roadmap próprio, já concluído: [ROADMAP-JARVIS](complet/ROADMAP-JARVIS.md).
+
+O que vamos trazer do OpenJarvis (o resumo do dia por secções, falado no desktop e na web; conectores do trabalho e
+pessoais; canais como o Teams; modelos no banco e custos; segurança dos dados) está em
+[ROADMAP-OPENJARVIS](ROADMAP-OPENJARVIS.md).
 
 ## Fundações
 
@@ -72,7 +76,7 @@ controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
 **Segurança e auditoria**
 - [ ] `audit_log` só de inserção com hash encadeado; exportação para o SIEM
 - [ ] Row-Level Security em conversas, mensagens, memórias e anexos
-- [ ] Mascaramento de dados sensíveis antes de enviar ao modelo
+- [ ] Mascaramento de dados sensíveis antes de enviar a um modelo na nuvem (detalhe abaixo)
 - [ ] Gate A: aprovação de Segurança e Compliance
 
 ## Fase 2 · App desktop e integrações
@@ -104,7 +108,7 @@ controlo do PC...) tem roadmap próprio: [ROADMAP-JARVIS](ROADMAP-JARVIS.md).
 
 O que o agente faz e o utilizador vê, edita e leva, na web e no desktop. O Jarvis do Eric não tem nada disto
 (só gera HTML/CSV e mostra markdown). O trabalho em segundo plano, as páginas verificadas com pré-visualização
-isolada e a descarga dos ficheiros (um a um ou em ZIP) já estão feitos: [ROADMAP-JARVIS](ROADMAP-JARVIS.md),
+isolada e a descarga dos ficheiros (um a um ou em ZIP) já estão feitos: [ROADMAP-JARVIS](complet/ROADMAP-JARVIS.md),
 J10 a J14. O resto desta fase ainda não é para implementar.
 
 **Office (no servidor, bibliotecas livres)**
@@ -131,3 +135,61 @@ J10 a J14. O resto desta fase ainda não é para implementar.
       seleção; guardar cria uma versão nova, com histórico e voltar atrás
 - [ ] O mesmo painel no desktop (palco) e na web
 
+
+---
+
+## Detalhe: mascarar dados antes de irem para um modelo na nuvem
+
+**Hoje** o `core/redact.py` só mascara o que fica guardado: registos, auditoria, argumentos das ferramentas e o que
+vai para os modelos laterais (memória, aprendizagem). A conversa em si segue sem máscara para o Gemini ou o
+DeepSeek.
+
+**Como o OpenJarvis faz** (`zexemplos/OpenJarvis/src/openjarvis/security/`):
+- `boundary.py` (`BoundaryGuard`) fica nas "saídas do dispositivo": o texto que vai para um motor na nuvem
+  (`scan_outbound(content, destination)`) e os argumentos das chamadas a ferramentas externas (`check_outbound`);
+- passa o texto por dois detetores de expressões regulares (`scanner.py`):
+  - `SecretScanner`: chaves de API, tokens, chaves privadas;
+  - `PIIScanner`: email, cartões Visa/Mastercard/Amex, telefone e SSN dos EUA, IPv4;
+- três modos:
+  - `redact`: troca cada achado por `[REDACTED:tipo]`;
+  - `warn`: só regista;
+  - `block`: lança `SecurityBlockError`;
+- emite um alerta com o destino e os primeiros 80 caracteres.
+
+```python
+guard = BoundaryGuard(mode="redact")
+prompt = guard.scan_outbound(prompt, destination="cloud:deepseek")
+```
+
+**O que não serve para nós:**
+- os padrões são dos EUA;
+- a troca é de sentido único: o modelo recebe `[REDACTED:email]` e a resposta fica sem o dado, por isso o
+  utilizador recebe uma resposta pior;
+- o alerta guarda 80 caracteres do conteúdo, ou seja, o próprio dado sensível.
+
+**Como fazer no BAIO:**
+1. **Detetores de Angola e do banco** em `core/redact.py`, cada um com testes:
+   - IBAN `AO06…`, números de conta e de cartão (com verificação Luhn, para não apanhar qualquer número);
+   - NIF, número do BI, telefones `+244`, emails;
+   - os segredos que já temos.
+2. **Marcadores reversíveis por execução:**
+   - cada valor encontrado vira um marcador estável, como `⟦IBAN_1⟧` ou `⟦EMAIL_2⟧`;
+   - o mapa marcador → valor vive só em memória durante a execução, nunca é guardado nem registado;
+   - o mesmo valor dá sempre o mesmo marcador, para o modelo poder raciocinar ("o IBAN_1 é o da conta de origem").
+3. **Um só ponto de passagem**, à volta dos fornecedores em `agents/providers/`:
+   - mascara o sistema, o histórico e os resultados das ferramentas antes de enviar;
+   - na volta, repõe os valores no texto em streaming, com cuidado para um marcador cortado entre dois pedaços;
+   - repõe também nos argumentos das chamadas a ferramentas antes de as executar, para a ferramenta receber o
+     IBAN verdadeiro.
+4. **Modo por fornecedor** nas definições (`provider_privacy`):
+   - `mask` por omissão para os modelos na nuvem;
+   - `block`: recusa e explica que o pedido tem dados que não podem sair;
+   - `off` para os modelos do banco e o Ollama do desktop, onde nada sai.
+5. **Auditoria sem conteúdo:** só quantos achados de cada tipo e o destino (`tbl_tool_calls` / execução), nunca o
+   valor.
+6. **Nomes de clientes:** as expressões regulares não chegam. Numa segunda fase, os nomes vêm das ferramentas que
+   os devolvem (a etiqueta "dado pessoal" do controlo de fluxo, ROADMAP-OPENJARVIS O8) ou de um reconhecedor de
+   entidades local.
+7. **Testes:** uma conversa com IBAN e email chega ao fornecedor falso só com marcadores, e o utilizador vê os
+   valores verdadeiros; uma ferramenta recebe o valor verdadeiro; o modo `block` recusa; nada sensível aparece nos
+   registos.

@@ -1,7 +1,7 @@
 # Roadmap Jarvis → BAIO
 
-O que vamos trazer do [Jarvis](../zexemplos/jarvis) (EricTech, baseado no Roamies), feito melhor e à medida de um
-banco: multiutilizador, servidor + app web + desktop. Complementa o [ROADMAP](ROADMAP.md) principal.
+O que vamos trazer do [Jarvis](../../zexemplos/jarvis) (EricTech, baseado no Roamies), feito melhor e à medida de um
+banco: multiutilizador, servidor + app web + desktop. Complementa o [ROADMAP](../ROADMAP.md) principal.
 
 > **Licença:** o Jarvis é AGPL-3.0. Reimplementamos as ideias (mecanismos, regras, limiares), **nunca copiamos
 > código nem texto literal**, para o BAIO não ficar obrigado a publicar o seu código.
@@ -9,7 +9,7 @@ banco: multiutilizador, servidor + app web + desktop. Complementa o [ROADMAP](RO
 Ordem: J0 → J1 → J2 → J3 → J4 → J5 → J6 → J8 → J7 → J9. Marca `[x]` quando um item fica implementado e testado.
 
 **Estado (2026-12-06):** J0 a J14 concluídas (a segunda ronda, J10 a J14, também). Falta, fora deste roadmap, a revisão de segurança do controlo do
-computador (Gate C do [ROADMAP](ROADMAP.md)) e testar a palavra de ativação e o atalho num Windows com o utilizador.
+computador (Gate C do [ROADMAP](../ROADMAP.md)) e testar a palavra de ativação e o atalho num Windows com o utilizador.
 
 ---
 
@@ -93,6 +93,8 @@ seguinte e rejeitar não deixa rasto.
 - [x] Avisos de fundo entram na chamada só num momento calmo
 - [x] Erros da voz classificados → cartão "Continuar por texto" / "Mudar para o modo clássico"
 - [x] Desktop com o mesmo cliente de voz da web; voltas de voz do desktop guardadas na conversa
+- [x] Cada utilizador escolhe a voz do Gemini Live nas Definições (web e desktop; `GET /voice/voices`), entre as
+      30 do Gemini; Charon é a que o Jarvis do Eric usa. Sem escolha, a do servidor (`BAIO_VOICE_NAME`)
 
 ## J5 · Voz clássica local (sem Google)
 
@@ -160,7 +162,7 @@ O `POST /desktop` do palco local continua para o PC onde corre o servidor; o con
 
 O que o Jarvis tem e o BAIO ainda não: agentes em segundo plano, subagentes, tarefas agendadas, mais
 ferramentas (web, ficheiros, comandos, ligações MCP) e fazer páginas e projetos. O que o Jarvis **não** tem
-(Office a sério, visualizadores, edição, descarregar) está no [ROADMAP](ROADMAP.md), fase 4.
+(Office a sério, visualizadores, edição, descarregar) está no [ROADMAP](../ROADMAP.md), fase 4.
 
 Ordem proposta: J10 → J11 → J12 → J13 → J14. No servidor, cada utilizador é isolado; no PC, passa pelo
 dispositivo emparelhado (J7). Tudo pela política (J1): ler é livre, agir pede o sim.
