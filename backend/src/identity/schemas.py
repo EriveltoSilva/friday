@@ -1,4 +1,5 @@
 import datetime as dt
+import re
 import uuid
 from typing import Annotated, Literal
 
@@ -95,6 +96,30 @@ COMMON_WORDS = {
 }  # fmt: skip
 
 
+# Folders the BAIO (and the agent for complex tasks, which reads everything in them) may
+# never be given on a PC: a whole disk or home folder, the system, and where keys live.
+# The desktop app checks the same on the real path (desktop/electron/device/files.mjs).
+KEY_FOLDERS = {".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", "appdata", "gcloud"}
+WIDE_FOLDERS = re.compile(
+    r"^(?:[a-z]:|/|/home/[^/]+|/users/[^/]+|[a-z]:/users/[^/]+|/root|"
+    r"[a-z]:/windows|[a-z]:/program files(?: \(x86\))?|[a-z]:/programdata|"
+    r"/etc|/usr|/bin|/sbin|/var|/system|/library|/applications)$"
+)
+
+
+def unsafe_folder(folder: str) -> str | None:
+    """Why `folder` can't be authorized, or None."""
+    path = folder.strip().replace("\\", "/").rstrip("/").lower() or "/"
+    if WIDE_FOLDERS.match(path):
+        return (
+            f"{folder}: é largo demais (o disco, a pasta pessoal ou o sistema): escolhe uma "
+            "pasta de trabalho"
+        )
+    if KEY_FOLDERS & set(path.split("/")):
+        return f"{folder}: é onde ficam chaves e credenciais"
+    return None
+
+
 class PatchSettingsRequest(BaseModel):
     voice_mode: VoiceMode | None = None
     voice_name: str | None = None
@@ -114,6 +139,14 @@ class PatchSettingsRequest(BaseModel):
     morning_brief: bool | None = None
     engine: Engine | None = None
     engine_where: EngineWhere | None = None
+
+    @field_validator("pc_folders")
+    @classmethod
+    def safe_folders(cls, folders: list[str] | None) -> list[str] | None:
+        for folder in folders or []:
+            if why := unsafe_folder(folder):
+                raise ValueError(why)
+        return folders
 
     @field_validator("voice_name")
     @classmethod

@@ -5,6 +5,7 @@
  */
 
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 const MAX_BYTES = 100_000;
@@ -23,12 +24,27 @@ async function real(p) {
 
 const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-/** Is `file` strictly inside one of `folders` (real paths)? */
+// Never given to the BAIO, whatever was authorized (the server refuses the same,
+// identity/schemas.py): a whole disk or home folder, the system, and where keys live.
+const KEY_FOLDERS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", "appdata", "gcloud"]);
+const WIDE =
+  /^(?:[a-z]:|\/|\/home\/[^/]+|\/users\/[^/]+|[a-z]:\/users\/[^/]+|\/root|[a-z]:\/windows|[a-z]:\/program files(?: \(x86\))?|[a-z]:\/programdata|\/etc|\/usr|\/bin|\/sbin|\/var|\/system|\/library|\/applications)$/;
+
+/** Is this (real) folder one the BAIO may never be given? */
+export function unsafeFolder(p, home = os.homedir()) {
+  const norm = (x) => x.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase() || "/";
+  const n = norm(p);
+  return WIDE.test(n) || n === norm(home) || n.split("/").some((part) => KEY_FOLDERS.has(part));
+}
+
+/** Is `file` strictly inside one of `folders` (real paths), and not where keys live? */
 export async function inside(file, folders) {
   const f = await real(file);
+  if (unsafeFolder(path.dirname(f))) return false;
   for (const folder of folders ?? []) {
     if (typeof folder !== "string" || !folder.trim()) continue;
     const root = await real(folder);
+    if (unsafeFolder(root)) continue;
     const rel = path.relative(root, f);
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && same(path.join(root, rel), f)) return true;
   }

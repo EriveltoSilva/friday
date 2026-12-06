@@ -69,6 +69,8 @@ async def run_builder(ctx: ToolContext, args: dict) -> dict:
         return await _ask(ctx, "engine", sent, ctx.settings.builder_timeout_s + 30)
     folder = workspace.area_dir(ctx.settings, ctx.user_id, ctx.workspace())
     out = await sandbox.run_engine(ctx.settings, folder, engine, task)
+    if "error" in out:
+        return out
     if out["timed_out"]:
         return {"error": f"o {name} demorou demais e foi parado", "output": out["output"]}
     return {

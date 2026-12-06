@@ -3,6 +3,7 @@
     classify(command) -> ("safe" | "ask" | "block", reason)
     run(settings, folder, command) -> {exit_code, stdout, stderr, timed_out}
     run_engine(settings, folder, engine, task) -> {exit_code, output, timed_out}
+    mountable(settings, folder) -> why a folder can't go into a container, or None
 
 The container (docker) sees only the area's folder (/work), has no network unless the
 settings allow it, and is held to memory, CPU, process and time limits; it is removed
@@ -78,6 +79,18 @@ def classify(command: str) -> tuple[str, str]:
     return "safe", ""
 
 
+def mountable(settings: Settings, folder: Path) -> str | None:
+    """Why `folder` can't be given to a container, or None. Only an area of one user's
+    workspace (<workspace>/<user>/<area>...), its real path (a link can't lead out): never
+    the workspace itself, a whole user's files, nor anything else on this server (its .env,
+    keys, other users)."""
+    root = settings.workspace_dir.resolve()
+    real = folder.resolve()
+    if not real.is_relative_to(root) or len(real.relative_to(root).parts) < 2:
+        return "a caixa de areia só trabalha numa pasta do espaço de trabalho deste pedido"
+    return None
+
+
 def available() -> bool:
     return shutil.which("docker") is not None
 
@@ -131,6 +144,8 @@ async def run_engine(settings: Settings, folder: Path, engine: str, task: str) -
     global _engines_running
     if _engines_running is None:
         _engines_running = asyncio.Semaphore(max(1, settings.engine_concurrency))
+    if why := mountable(settings, folder):
+        return {"error": why}
     async with _engines_running:
         name = f"baio-engine-{uuid.uuid4().hex[:12]}"
         environ = dict(os.environ)
@@ -168,6 +183,8 @@ def _cut(data: bytes) -> str:
 async def run(settings: Settings, folder: Path, command: str) -> dict:
     if not available():
         return {"error": "não há caixa de areia neste servidor (docker): não posso correr comandos"}
+    if why := mountable(settings, folder):
+        return {"error": why}
     name = f"baio-sandbox-{uuid.uuid4().hex[:12]}"
     proc = await asyncio.create_subprocess_exec(
         *docker_args(settings, folder, command, name),

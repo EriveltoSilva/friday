@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { fileCommand, filesCommand, inside } from "./files.mjs";
+import { fileCommand, filesCommand, inside, unsafeFolder } from "./files.mjs";
 import { compileArgs, progressLines } from "./helper.mjs";
 import { dispatch, guideMarks } from "./protocol.mjs";
 
@@ -105,6 +105,22 @@ test("the helper's compile line and its progress lines", () => {
   const rest = progressLines('@{"ev":"start"}\r\nnoise\n@{bad\n@{"ev":"st', (e) => seen.push(e));
   assert.deepEqual(seen, [{ ev: "start" }]);
   assert.equal(rest, '@{"ev":"st');
+});
+
+test("never a whole disk or home folder, the system, or where keys live", async () => {
+  for (const p of ["C:\\", "C:", "/", "C:\\Users\\ana", "/home/ana/", "/Users/ana", "C:\\Windows", "/etc",
+    "C:\\Program Files (x86)", "C:\\Users\\ana\\.ssh", "/home/ana/.aws/x", "C:\\Users\\ana\\AppData\\Roaming"]) {
+    assert.ok(unsafeFolder(p, "/home/eu"), p);
+  }
+  assert.ok(unsafeFolder("/home/eu/", "/home/eu")); // this user's home
+  for (const p of ["C:\\Users\\ana\\Documents\\BAIO", "/home/ana/projetos", "D:\\Dados"]) {
+    assert.ok(!unsafeFolder(p, "/home/eu"), p);
+  }
+  const root = await mkdtemp(path.join(os.tmpdir(), "baio-keys-"));
+  const keys = path.join(root, ".ssh");
+  assert.ok(!(await inside(path.join(keys, "id_rsa"), [keys]))); // authorized, still refused
+  assert.ok(!(await inside(path.join(root, ".ssh", "id_rsa"), [root]))); // inside a good one
+  assert.ok(await inside(path.join(root, "nota.txt"), [root]));
 });
 
 test("files only inside the authorized folders, with the user's yes", async () => {
