@@ -1,0 +1,6 @@
+{
+  // the rig's, with Node's environment: the services under test use fetch, Response and
+  // streams, which jsdom doesn't have (and no test here draws on the DOM)
+  "extends": "@microsoft/spfx-web-build-rig/profiles/default/config/jest.config.json",
+  "testEnvironment": "jest-environment-node"
+}

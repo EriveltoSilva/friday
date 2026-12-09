@@ -1,0 +1,18 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/config.2.0.schema.json",
+  "version": "2.0",
+  "bundles": {
+    "baio-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/baio/BaioWebPart.js",
+          "manifest": "./src/webparts/baio/BaioWebPart.manifest.json"
+        }
+      ]
+    }
+  },
+  "externals": {},
+  "localizedResources": {
+    "BaioWebPartStrings": "lib/webparts/baio/loc/{locale}.js"
+  }
+}

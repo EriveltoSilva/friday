@@ -1,0 +1,21 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "baio-spfx",
+    "environment": "spo",
+    "skipFeatureDeployment": false,
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "Baio",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.22.3",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "baio-spfx",
+    "libraryId": "9ea9e10b-e134-46d8-9adc-b23efe6cea3c",
+    "packageManager": "npm",
+    "solutionShortDescription": "baio-spfx description"
+  }
+}
