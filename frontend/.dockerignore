@@ -1,0 +1,4 @@
+# the image needs the sources only (Dockerfile)
+node_modules
+.next
+.env*

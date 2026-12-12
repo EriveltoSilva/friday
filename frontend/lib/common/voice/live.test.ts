@@ -1,4 +1,4 @@
-// node --test shared/  (Node 22: types are stripped). The parts that need no audio device.
+// npm test  (Node 22: types are stripped). The parts that need no audio device.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

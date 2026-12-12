@@ -2,9 +2,9 @@ name: frontend
 
 on:
   push:
-    paths: ["frontend/**", "shared/**", ".github/workflows/frontend.yml"]
+    paths: ["frontend/**", ".github/workflows/frontend.yml"]
   pull_request:
-    paths: ["frontend/**", "shared/**", ".github/workflows/frontend.yml"]
+    paths: ["frontend/**", ".github/workflows/frontend.yml"]
 
 jobs:
   check:
@@ -23,5 +23,5 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm run build
-      # the voice client shared with the desktop (no dependencies: plain node)
+      # the voice client and the errors (lib/common: no dependencies, plain node)
       - run: npm test

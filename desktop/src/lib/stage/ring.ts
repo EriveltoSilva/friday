@@ -2,7 +2,7 @@
  * The ring: the assistant's face, drawn on a canvas every frame.
  *
  * The symbol itself (band, ticks, glass core, dotted name) never changes;
- * each state adds its own layer around it, cross-faded by VoiceSignal's
+ * each state adds its own layer around it, cross-faded by the signal's
  * weights so a state change blends instead of popping:
  *
  *   idle       slow breath, sonar ripples, a satellite orbiting the rim
@@ -13,7 +13,21 @@
  * A non-green mood tints the whole ring.
  */
 
-import { N_SAMPLES, type VoiceSignal } from "./voice";
+import type { PresenceState } from "./api";
+import { N_SAMPLES } from "./voice";
+
+/**
+ * What the ring draws from: the stage's VoiceSignal (voice.ts), or the normal
+ * view's lighter one (lib/ring/voice.ts: no microphone, no sound).
+ */
+export interface RingSignal {
+  state: PresenceState;
+  weight: Record<PresenceState, number>;
+  raw: { mood: string };
+  env: number;
+  samples: Float32Array;
+  mic: { level: number };
+}
 
 // The canvas is wider than the ring (radius ~191) to leave room for the
 // state layers around it.
@@ -75,7 +89,7 @@ function stateColor(state: string, mood: string): Rgb {
   return (tint ? base.map((v, i) => Math.round(v * 0.35 + tint[i] * 0.65)) : base) as Rgb;
 }
 
-export function drawRing(rc: RingCanvas, voice: VoiceSignal, name: string, scale: number, held: boolean): void {
+export function drawRing(rc: RingCanvas, voice: RingSignal, name: string, scale: number, held: boolean): void {
   const state = voice.state;
   const w = voice.weight;
   const mood = voice.raw.mood;
@@ -283,7 +297,7 @@ function drawThinking(x: CanvasRenderingContext2D, t: number, w: number, c: Rgb)
 }
 
 /** Speaking: a crown of bars around the band, the live waveform mirrored left/right. */
-function drawSpeaking(x: CanvasRenderingContext2D, w: number, voice: VoiceSignal, c: Rgb): void {
+function drawSpeaking(x: CanvasRenderingContext2D, w: number, voice: RingSignal, c: Rgb): void {
   const bars = N_SAMPLES * 2;
   const env = voice.env;
   // a halo that swells with the voice

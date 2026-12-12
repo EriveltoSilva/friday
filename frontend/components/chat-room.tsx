@@ -36,8 +36,8 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { VoiceCaptions } from "@/components/voice-captions";
 import { VoiceConfirmCard } from "@/components/voice-confirm";
 import { VoiceFailureCard } from "@/components/voice-failure";
-import { rememberError } from "@shared/errors.ts";
-import type { ClassicEvent } from "@shared/voice/classic.ts";
+import { rememberError } from "@/lib/common/errors.ts";
+import type { ClassicEvent } from "@/lib/common/voice/classic.ts";
 import { useVoice } from "@/hooks/use-voice";
 import {
   type Agent,

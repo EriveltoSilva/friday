@@ -23,8 +23,8 @@ import { BriefCard } from "@/components/brief-card";
 import { PagePreview } from "@/components/page-preview";
 import { VoiceConfirmCard } from "@/components/voice-confirm";
 import { VoiceFailureCard } from "@/components/voice-failure";
-import { rememberError } from "@shared/errors.ts";
-import type { ClassicEvent } from "@shared/voice/classic.ts";
+import { rememberError } from "@/lib/common/errors.ts";
+import type { ClassicEvent } from "@/lib/common/voice/classic.ts";
 import { useVoice } from "@/hooks/use-voice";
 import {
   api,

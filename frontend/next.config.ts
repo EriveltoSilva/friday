@@ -14,8 +14,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
-    // the repository: ../shared (the voice client, also used by the desktop) is part of the app
-    root: path.join(__dirname, ".."),
+    root: path.join(__dirname),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

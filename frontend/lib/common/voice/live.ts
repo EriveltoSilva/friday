@@ -1,9 +1,8 @@
 /**
  * The assistant's voice: a live conversation with Gemini Live, straight from the
- * browser. One client for the web app (frontend/) and the desktop (desktop/): each
- * imports this file as `@shared/voice/live` and hands it two things it can't know,
- * how to get a token and how to open the session (`hooks.getToken`, `hooks.connect`,
- * which wraps @google/genai there; this file imports nothing).
+ * browser. The app imports it through lib/voice/live.ts and hands it two things it
+ * can't know, how to get a token and how to open the session (`hooks.getToken`,
+ * `hooks.connect`, which wraps @google/genai there; this file imports nothing).
  *
  *   1. a one-use token from our backend (the model, persona, voice, language and
  *      tools are locked into it), plus the names of the slow tools

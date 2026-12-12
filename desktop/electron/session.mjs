@@ -100,7 +100,7 @@ export async function setupSession(base, trusted, devUrl) {
     }),
   );
 
-  // the web app's login page (frontend/app/login) gets the token itself: keep it here, once
+  // the login page (src/web/pages/login-page.tsx) gets the token itself: keep it here, once
   // the backend says it is good, and the page forgets it (desktop/src/lib/auth.ts)
   ipcMain.handle(
     "session:adopt",

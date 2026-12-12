@@ -1,8 +1,8 @@
 /**
  * Jarvis desktop: the Electron main process.
  *
- * One window, full screen, showing the web app (frontend/, built into src/'s
- * page) with the stage under it (src/). Two ways to run:
+ * One window, full screen, showing the normal view (the web app's pages) with
+ * the stage under it (src/). Two ways to run:
  *
  *   dev   --dev-url=http://localhost:5173   the Vite dev server (hot reload);
  *         Vite proxies /api to the backend

@@ -6,8 +6,8 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { lastError } from "@shared/errors.ts";
-import { cleanWakeName } from "@shared/voice/wake.ts";
+import { lastError } from "@/lib/common/errors.ts";
+import { cleanWakeName } from "@/lib/common/voice/wake.ts";
 import { AdminSection } from "./AdminSection";
 import { AgentSection } from "./AgentSection";
 import { DeviceSection } from "./DeviceSection";

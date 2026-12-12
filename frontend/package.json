@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test ../shared/*.test.ts ../shared/voice/*.test.ts"
+    "test": "node --experimental-strip-types --test lib/common/*.test.ts lib/common/voice/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

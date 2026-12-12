@@ -17,9 +17,9 @@
  *     heard goes with confirm_action, never what the model says
  */
 
-import { ClassicVoice } from "@shared/voice/classic.ts";
-import { rememberError } from "@shared/errors.ts";
-import type { LiveStatus, VoiceFailure } from "@shared/voice/live.ts";
+import { ClassicVoice } from "@/lib/common/voice/classic.ts";
+import { rememberError } from "@/lib/common/errors.ts";
+import type { LiveStatus, VoiceFailure } from "@/lib/common/voice/live.ts";
 import { API_BASE, type Presence } from "./api";
 import { VoiceHistory, classicHooks, stageToken } from "./calls";
 import { connectGemini, LiveVoice } from "./live";

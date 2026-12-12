@@ -2,7 +2,7 @@
  * Listening for the wake phrase ("olá BAIO"), when the user turned it on in Definições.
  * Everything stays on this PC: short pieces of speech are read by the local speech
  * model (electron/voice: Parakeet), never sent anywhere, and only the phrase matters
- * (shared/voice/wake.ts). Hearing it starts a conversation; what was said after the
+ * (lib/common/voice/wake.ts). Hearing it starts a conversation; what was said after the
  * name in the same breath is its first question.
  *
  * Safeguards:
@@ -13,9 +13,9 @@
  *  - the log says what happened, never what was said.
  */
 
-import { MIC_WORKLET } from "@shared/voice/live.ts";
-import { Vad, toWav } from "@shared/voice/classic.ts";
-import { wakeFrom } from "@shared/voice/wake.ts";
+import { MIC_WORKLET } from "@/lib/common/voice/live.ts";
+import { Vad, toWav } from "@/lib/common/voice/classic.ts";
+import { wakeFrom } from "@/lib/common/voice/wake.ts";
 
 const RATE = 16000;
 // 100 ms chunks: read at the first pause of 0.7 s, or after 2.5 s

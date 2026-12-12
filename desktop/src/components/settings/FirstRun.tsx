@@ -1,11 +1,11 @@
 /**
  * The desktop app's first run: a few steps (why the camera and the microphone, the local
  * voice, getting to know you, the shortcuts), "Passo i de N", skippable. After that, once
- * per version, what is new (shared/whatsnew.json, the same list as the web).
+ * per version, what is new (lib/common/whatsnew.json).
  */
 
 import { useState } from "react";
-import whatsnew from "@shared/whatsnew.json";
+import whatsnew from "@/lib/common/whatsnew.json";
 
 const TOUR = "baio:desktop-tour";
 const SEEN = "baio:whatsnew";

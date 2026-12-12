@@ -1,0 +1,14 @@
+[
+  {
+    "version": "0.2.0",
+    "date": "2026-12-06",
+    "items": [
+      { "kind": "new", "title": "Procedimentos que aprendo contigo", "text": "Depois de um pedido com vários passos, proponho guardar como se faz. Só fica guardado se aprovares." },
+      { "kind": "new", "title": "Voz clássica, sem Google", "text": "Em Definições escolhe a voz clássica: percebo-te e respondo com a voz do servidor, ou deste PC sem rede." },
+      { "kind": "new", "title": "«Olá BAIO»", "text": "Na app de desktop, liga a palavra de ativação e o atalho de falar (segura Ctrl+Alt)." },
+      { "kind": "improved", "title": "A voz percebe quando falas por cima", "text": "Paro de falar logo, e trabalho em várias coisas ao mesmo tempo sem perder a conversa." },
+      { "kind": "improved", "title": "Lembro-me melhor de ti", "text": "No fim de uma chamada de voz guardo o que importa, e nunca palavras-passe ou códigos." },
+      { "kind": "fixed", "title": "Quando um modelo falha, outro continua", "text": "Se um modelo estiver sem quota, a resposta continua noutro e digo-te qual." }
+    ]
+  }
+]

@@ -165,7 +165,7 @@ class SettingsResponse(BaseModel):
 
 
 # words heard all the time, and other assistants' names: as a wake name they'd wake it by
-# mistake (the desktop checks the same, shared/voice/wake.ts)
+# mistake (the desktop checks the same, desktop/src/lib/common/voice/wake.ts)
 COMMON_WORDS = {
     "obrigado", "obrigada", "então", "pronto", "certo", "agora", "depois", "sempre", "nunca",
     "isto", "isso", "aquilo", "pessoal", "malta", "senhor", "senhora", "doutor", "doutora",

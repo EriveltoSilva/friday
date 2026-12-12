@@ -1,6 +1,6 @@
 /**
- * The web app's paths, as in frontend/app/: (app)/... behind the login,
- * /login and /criar-conta outside it. Kept apart from the pages
+ * The normal view's paths (the same as the web app's): the pages behind the
+ * login, and /login and /criar-conta outside it. Kept apart from the pages
  * (web/routes.tsx) so the router can match a path without importing them.
  */
 

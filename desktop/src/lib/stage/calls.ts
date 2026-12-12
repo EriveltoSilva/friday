@@ -5,7 +5,7 @@
  * The session (the Authorization header) is added by the Electron main process.
  */
 
-import type { ClassicEvent, ClassicHooks } from "@shared/voice/classic.ts";
+import type { ClassicEvent, ClassicHooks } from "@/lib/common/voice/classic.ts";
 import { API_BASE } from "./api";
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {

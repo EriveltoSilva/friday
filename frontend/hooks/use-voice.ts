@@ -27,8 +27,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, post, postForBytes, type ShownFile, type UserSettings } from "@/lib/api";
 import type { Presence, PresenceState } from "@/lib/ring/voice";
 import { connectGemini, LiveVoice, type LiveStatus, type VoiceFailure } from "@/lib/voice/live";
-import { rememberError } from "@shared/errors.ts";
-import { ClassicVoice, type ClassicEvent } from "@shared/voice/classic.ts";
+import { rememberError } from "@/lib/common/errors.ts";
+import { ClassicVoice, type ClassicEvent } from "@/lib/common/voice/classic.ts";
 
 export type VoiceMode = "live" | "classic";
 

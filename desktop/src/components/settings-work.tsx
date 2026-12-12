@@ -1,0 +1,200 @@
+/**
+ * The settings of the BAIO's work: background agents (only when I ask, or also on its
+ * own; the effort of each member of the crew), the day's brief (settings-brief.tsx),
+ * routines (the scheduled jobs, made by asking the agent), the agent for complex tasks (Claude Code or
+ * Codex, when installed on the server). My accounts, MCP servers and procedures are on
+ * O meu agente (my-agent.tsx).
+ */
+
+import { Pause, Play, Trash2, Zap } from "lucide-react";
+import Link from "@/web/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { KIND } from "@/components/agents-panel";
+import { BriefSettingsForm } from "@/components/settings-brief";
+import { EngineChoice } from "@/components/settings-engine";
+import { Section, Toggle } from "@/components/settings-parts";
+import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ui/confirm";
+import { ApiError, api, type Model, patch, post, remove, type ScheduledJob, type UserSettings } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+const MEMBERS = ["scout", "builder", "writer", "reviewer", "tidier", "operator"];
+const EFFORT: Record<string, string> = { low: "rápido", medium: "normal", high: "a fundo" };
+
+export function WorkSettings({
+  settings,
+  change,
+}: {
+  settings: UserSettings;
+  change: (body: Partial<UserSettings>) => Promise<void>;
+}) {
+  return (
+    <>
+      <Section title="Agentes em segundo plano">
+        <Toggle
+          label="Entregar trabalho longo sozinho"
+          detail="Desligado, o BAIO só usa agentes quando lhe pedes. Ligado, também entrega a agentes o trabalho longo ou que se separa bem, e diz-te. No máximo 3 ao mesmo tempo."
+          checked={settings.delegate === "auto"}
+          onChange={(auto) => void change({ delegate: auto ? "auto" : "ask" })}
+        />
+        <CrewChoices settings={settings} change={change} />
+      </Section>
+
+      <Section title="Agente para tarefas complexas">
+        <EngineChoice settings={settings} change={change} />
+      </Section>
+
+      <Section title="O meu dia">
+        <BriefSettingsForm
+          key={[settings.brief.city, settings.brief.call_me, ...settings.brief.interests].join("|")}
+          settings={settings}
+          change={change}
+        />
+      </Section>
+
+      <Section title="Rotinas">
+        <ScheduledJobs />
+      </Section>
+
+      <Section title="Ligações">
+        <p className="text-xs text-muted-foreground">
+          As tuas contas (Microsoft 365, Google…), servidores MCP e procedimentos ligam-se e desligam-se em{" "}
+          <Link href="/meu-agente" className="underline">
+            O meu agente
+          </Link>
+          .
+        </p>
+      </Section>
+    </>
+  );
+}
+
+/** Each member of the crew: its model (the conversation's when not chosen) and effort. */
+function CrewChoices({
+  settings,
+  change,
+}: {
+  settings: UserSettings;
+  change: (body: Partial<UserSettings>) => Promise<void>;
+}) {
+  const [models, setModels] = useState<Model[]>([]);
+  useEffect(() => {
+    api<Model[]>("/chats/models").then(setModels, () => {});
+  }, []);
+  // the latest choices, so two quick changes don't undo each other while one is saving
+  const crew = useRef(settings.crew);
+  useEffect(() => {
+    crew.current = settings.crew;
+  }, [settings.crew]);
+  const choose = (kind: string, choice: Partial<UserSettings["crew"][string]>) => {
+    const was = crew.current[kind] ?? { model: null, effort: null };
+    crew.current = { ...crew.current, [kind]: { ...was, ...choice } };
+    void change({ crew: crew.current });
+  };
+  const select = "rounded-md border bg-background px-2 py-1 text-xs";
+  return (
+    <div className="mt-4 grid gap-2">
+      {MEMBERS.map((kind) => (
+        <div key={kind} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+          <span className="flex-1">{KIND[kind]}</span>
+          <select
+            aria-label={`Modelo do ${KIND[kind]}`}
+            className={select}
+            value={settings.crew[kind]?.model ?? ""}
+            onChange={(e) => choose(kind, { model: e.target.value || null })}
+          >
+            <option value="">modelo da conversa</option>
+            {models
+              .filter((m) => m.available)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+          <select
+            aria-label={`Esforço do ${KIND[kind]}`}
+            className={select}
+            value={settings.crew[kind]?.effort ?? ""}
+            onChange={(e) => choose(kind, { effort: (e.target.value || null) as UserSettings["crew"][string]["effort"] })}
+          >
+            <option value="">esforço habitual</option>
+            {Object.entries(EFFORT).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ScheduledJobs() {
+  const [jobs, setJobs] = useState<ScheduledJob[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => api<ScheduledJob[]>("/scheduled-jobs").then(setJobs, () => setJobs([])), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function act(fn: () => Promise<unknown>) {
+    setError("");
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    }
+  }
+
+  if (!jobs) return null;
+  return (
+    <div className="mt-4 space-y-2">
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      {!jobs.length && (
+        <p className="text-xs text-muted-foreground">
+          Sem tarefas agendadas. Pede ao BAIO, por exemplo: «todos os dias úteis às 8, resume as notícias do setor».
+        </p>
+      )}
+      {jobs.map((j) => (
+        <div key={j.id} className="flex items-start gap-3 rounded-lg border px-3 py-2 text-sm">
+          <div className="min-w-0 flex-1">
+            <div className={cn("font-medium", j.paused && "text-muted-foreground")}>{j.title}</div>
+            <div className="text-xs text-muted-foreground">
+              {j.when}
+              {j.paused ? " · em pausa" : j.next_run_at ? ` · próxima: ${new Date(j.next_run_at).toLocaleString("pt-PT")}` : ""}
+            </div>
+            {j.last_status && (
+              <div className={cn("text-xs", j.last_error ? "text-destructive" : "text-muted-foreground")}>
+                Última: {j.last_error ?? j.last_status}
+              </div>
+            )}
+          </div>
+          <Button size="sm" variant="ghost" title="Correr já" onClick={() => void act(() => post(`/scheduled-jobs/${j.id}/run`, {}))}>
+            <Zap className="size-3.5" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            title={j.paused ? "Retomar" : "Pausar"}
+            onClick={() => void act(() => patch(`/scheduled-jobs/${j.id}`, { paused: !j.paused }))}
+          >
+            {j.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+          </Button>
+          <DeleteButton onConfirm={() => void act(() => remove(`/scheduled-jobs/${j.id}`))} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DeleteButton({ onConfirm }: { onConfirm: () => void }) {
+  return (
+    <ConfirmButton size="sm" variant="ghost" title="Apagar" onConfirm={onConfirm}>
+      <Trash2 className="size-3.5" />
+    </ConfirmButton>
+  );
+}

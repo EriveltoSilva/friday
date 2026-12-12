@@ -1,19 +1,19 @@
 # Jarvis desktop (Electron)
 
-O Jarvis como programa do Windows. Abre na **vista normal**, que é a app web tal como está (as mesmas
-páginas, botões e funcionalidades do `frontend/`). Tem também o **palco** das mãos (gestos, anel,
+O Jarvis como programa do Windows. Abre na **vista normal**, com as mesmas páginas, botões e
+funcionalidades da app web. Tem também o **palco** das mãos (gestos, anel,
 explorador de ficheiros, modo computador, voz), que se abre com o botão **Palco** no topo da barra
 lateral ou com **🤘** para a câmara. 🤘 também volta à vista normal, tal como o botão **← Jarvis** no
 palco.
 
 ## Vista normal e palco
 
-- **A app web é o mesmo código:** o Vite do desktop compila as páginas do `frontend/` como estão.
-  Os `@/` procuram primeiro em `desktop/src/` e depois em `frontend/` (`vite.config.ts`,
-  `tsconfig.json`). Assim, o desktop só substitui o que faz à sua maneira: `src/lib/auth.ts` (a
-  sessão) e `src/components/sidebar-header-extra.tsx` (o botão Palco). O router do Next.js é
-  substituído pelo `src/web/` (History API; os caminhos estão em `route-paths.ts`). Uma página nova
-  no `frontend/app/` também tem de entrar aí.
+- **Um projeto independente:** as páginas da vista normal vivem aqui, em `src/components/`,
+  `src/hooks/` e `src/lib/`, copiadas da app web (`frontend/`) e mantidas por este projeto. Este
+  projeto não importa nada de fora da sua pasta; o mesmo vale para a voz e os erros
+  (`src/lib/common/`). Uma mudança na web só chega aqui se for trazida de propósito. O que é só do
+  desktop: a sessão (`src/lib/auth.ts`), o botão Palco (`src/components/stage/StageButton.tsx`) e o
+  router (`src/web/`: History API em vez do Next.js; os caminhos estão em `route-paths.ts`).
 - **A câmara está sempre ligada** enquanto há sessão: o palco arranca com a app e fica por baixo da
   vista normal. Nessa altura só conta o 🤘: as teclas do palco, o rato e os outros gestos ficam
   desligados (as teclas são da escrita na app web), não se desenha nada e o modo computador termina.
@@ -82,7 +82,7 @@ em `%LOCALAPPDATA%\Programs\BAIO`). O endereço do backend vem de `--backend=URL
 `BAIO_BACKEND_URL` (por omissão `http://127.0.0.1:8000`). `BAIO.exe --smoke=<ficheiro>` abre a app,
 prepara o ajudante do Windows e escreve o resultado: é o que o CI corre depois de instalar.
 
-Lançar uma versão: subir `version` no `package.json` e juntar a entrada em `shared/whatsnew.json` (as
+Lançar uma versão: subir `version` no `package.json` e juntar a entrada em `src/lib/common/whatsnew.json` (as
 Novidades), depois `git tag desktop-vX.Y.Z && git push origin desktop-vX.Y.Z`. O workflow
 `desktop-release` confere que tag, versão e Novidades batem certo, instala, arranca e deixa o
 instalador num lançamento em **rascunho** para rever e publicar.
@@ -96,8 +96,7 @@ rato e os ficheiros. Os scripts tratam disso: descarregam uma vez o Electron par
 ```bash
 # 1. a API backend tem de estar a correr (por omissão em http://127.0.0.1:8000)
 
-# 2. a app (precisa também dos pacotes da app web, que compila)
-(cd ../frontend && npm install)
+# 2. a app
 npm install        # também prepara o detetor de mãos em public/mediapipe
 npm run dev        # Vite no WSL + a app no Windows, com hot reload; fechar a janela pára tudo
 npm start          # ou: build + a app a correr o build (sem Vite)
@@ -153,8 +152,9 @@ pinça polegar + médio é o clique direito; o punho a subir ou descer faz scrol
 | `electron/files.mjs` | o sistema de ficheiros: IPC `fs:*` e o protocolo `jarvis-file://` |
 | `electron/preload.cjs` | `window.jarvis`: o que a página pode pedir à app |
 | `src/main.tsx`, `src/DesktopApp.tsx` | arranca o React: o login, ou a vista normal com o palco por baixo |
-| `src/web/` | o router que substitui o do Next.js, os caminhos e as páginas, a vista atual (`mode.ts`), o CSS da app web |
-| `src/lib/auth.ts`, `src/components/sidebar-header-extra.tsx` | as partes da app web que o desktop faz à sua maneira |
+| `src/web/` | o router da vista normal, os caminhos e as páginas, o login (`pages/`), a vista atual (`mode.ts`), o CSS (`web.css`) |
+| `src/components/`, `src/hooks/`, `src/lib/` | as páginas da vista normal (as da app web), a sessão (`lib/auth.ts`) e o botão Palco (`components/stage/StageButton.tsx`) |
+| `src/lib/common/` | o cliente de voz (Gemini Live e a voz clássica), a palavra de ativação, os erros e as Novidades |
 | `src/components/stage/` | o esqueleto do palco e o visual |
 | `src/lib/stage/` | o motor: gestos, física, explorador, voz, modo computador |
 | `vite.config.ts` | o build e, em dev, o proxy de `/api` para a API |

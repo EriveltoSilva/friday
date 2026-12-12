@@ -1,6 +1,6 @@
 /**
- * The web app's pages, from frontend/ as they are: what each path in
- * web/route-paths.ts shows. A path the app doesn't have goes to the start page.
+ * The normal view's pages: what each path in web/route-paths.ts shows. A path
+ * the app doesn't have goes to the start page.
  */
 
 import { type ComponentType, createElement } from "react";
@@ -15,8 +15,8 @@ import { ProjectsPage } from "@/components/projects-page";
 import { SettingsPage } from "@/components/settings-page";
 import { SkillsPage } from "@/components/skills-page";
 import { TodayPage } from "@/components/today-page";
-import LoginPage from "@/app/login/page";
-import SignUpPage from "@/app/criar-conta/page";
+import LoginPage from "@/web/pages/login-page";
+import SignUpPage from "@/web/pages/signup-page";
 
 import type { RouteName } from "./route-paths";
 

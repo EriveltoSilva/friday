@@ -1,12 +1,12 @@
 /**
- * The desktop's window: the web app (frontend/, as in the browser) and,
+ * The desktop's window: the normal view (the same pages as the web app) and,
  * under it, the stage. The stage starts with the app and never stops while
  * someone is logged in: the camera stays on, so 🤘 switches between the two
  * from either side. In the web view the stage only watches for 🤘 (its keys,
  * mouse and other gestures are off); the "Palco" button in the sidebar opens
  * it too.
  *
- * Before the login: the web app's own login and sign-up pages.
+ * Before the login: the login and sign-up pages.
  */
 
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";

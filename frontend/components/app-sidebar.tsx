@@ -33,7 +33,6 @@ import { useState } from "react";
 
 import { useApp } from "@/components/app-shell";
 import { NotificationsItem } from "@/components/notifications-menu";
-import { SidebarHeaderExtra } from "@/components/sidebar-header-extra";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useArmed } from "@/components/ui/confirm";
 import {
@@ -89,10 +88,7 @@ export function AppSidebar() {
           >
             Jarvis
           </Link>
-          <div className="flex items-center gap-1">
-            <SidebarHeaderExtra />
-            <SidebarTrigger />
-          </div>
+          <SidebarTrigger />
         </div>
         <SidebarMenu>
           <SidebarMenuItem>

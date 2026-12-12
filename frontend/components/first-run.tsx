@@ -3,7 +3,7 @@
 /**
  * The first time someone opens the BAIO: a few steps (what it does, the microphone and
  * why, the voice, getting to know them, shortcuts), "Passo i de N", skippable. After
- * that, once per version, what is new (shared/whatsnew.json). Mounted by the app shell.
+ * that, once per version, what is new (lib/common/whatsnew.json). Mounted by the app shell.
  */
 
 import { useEffect, useState } from "react";
@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { api, type Chat, patch, post, type UserSettings } from "@/lib/api";
-import whatsnew from "@shared/whatsnew.json";
+import whatsnew from "@/lib/common/whatsnew.json";
 
 const SEEN = "baio:whatsnew";
 const LATEST = whatsnew[0];

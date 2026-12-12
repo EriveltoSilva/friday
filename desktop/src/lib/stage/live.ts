@@ -1,11 +1,11 @@
 /**
- * Opening a Gemini Live session for the shared voice client (shared/voice/live.ts),
+ * Opening a Gemini Live session for the voice client (lib/common/voice/live.ts),
  * which imports nothing: this app has @google/genai, so it connects here.
  */
 
-import type { LiveCallbacks, LiveMessage, LiveSession } from "@shared/voice/live";
+import type { LiveCallbacks, LiveMessage, LiveSession } from "@/lib/common/voice/live";
 
-export * from "@shared/voice/live";
+export * from "@/lib/common/voice/live";
 
 export async function connectGemini(
   token: string,

@@ -43,8 +43,7 @@ services:
 
   web:
     build:
-      context: ..
-      dockerfile: frontend/Dockerfile
+      context: ../frontend
       args:
         BACKEND_URL: http://backend:8000
     restart: unless-stopped

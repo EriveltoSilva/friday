@@ -1,8 +1,7 @@
 /**
- * `next/navigation` for the web app inside the desktop (vite.config.ts aliases
- * it here). The frontend's components run as they are; only the router is
- * ours: the History API on the app's own origin (app://jarvis/ or Vite), so
- * a reload (Ctrl+R) keeps the page. Routes: web/route-paths.ts
+ * The normal view's router (what the web app does with Next.js): the History
+ * API on the app's own origin (app://jarvis/ or Vite), so a reload (Ctrl+R)
+ * keeps the page. Routes: web/route-paths.ts
  * (the paths) and web/routes.tsx (their pages).
  *
  *   const router = useRouter(); router.push("/chat/123");

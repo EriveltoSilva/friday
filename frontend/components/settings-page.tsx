@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { Section, Toggle } from "@/components/settings-parts";
 import { WorkSettings } from "@/components/settings-work";
 import { Button } from "@/components/ui/button";
-import { lastError } from "@shared/errors.ts";
+import { lastError } from "@/lib/common/errors.ts";
 
 const VOICE_MODES: { id: UserSettings["voice_mode"]; label: string; detail: string }[] = [
   { id: "auto", label: "Automático", detail: "Gemini Live; se falhar, propõe a voz local." },
@@ -144,7 +144,7 @@ export function SettingsPage() {
   );
 }
 
-/** The last error the user saw (masked: shared/errors.ts), to paste in a support request. */
+/** The last error the user saw (masked: lib/common/errors.ts), to paste in a support request. */
 function CopyLastError() {
   const [state, setState] = useState<"" | "copied" | "none">("");
   const copy = async () => {

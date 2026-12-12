@@ -6,8 +6,7 @@
  * it is deleted and the user goes back to the login page.
  */
 
-// through the alias, not "./auth": the desktop app puts its own session here (desktop/src/lib/auth.ts)
-import { deleteSession, getSession } from "@/lib/auth";
+import { deleteSession, getSession } from "./auth";
 
 /** An irreversible tool the agent wants to run: it waits for the user's yes or no. */
 export interface Pending {

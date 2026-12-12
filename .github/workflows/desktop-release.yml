@@ -4,7 +4,7 @@
 #   git tag desktop-v0.2.0 && git push origin desktop-v0.2.0
 #
 # The tag must match desktop/package.json's version and the newest entry of
-# shared/whatsnew.json (what the app shows as "Novidades"). Also runs on pushes to main
+# src/lib/common/whatsnew.json (what the app shows as "Novidades"). Also runs on pushes to main
 # that touch the desktop (no release then) and by hand.
 name: desktop-release
 
@@ -12,7 +12,7 @@ on:
   push:
     tags: ["desktop-v*"]
     branches: [main]
-    paths: ["desktop/**", "frontend/**", "shared/**", ".github/workflows/desktop-release.yml"]
+    paths: ["desktop/**", ".github/workflows/desktop-release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -30,22 +30,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            desktop/package-lock.json
-            frontend/package-lock.json
+          cache-dependency-path: desktop/package-lock.json
 
       - name: The tag, the app's version and the Novidades agree
         shell: bash
         run: |
           VER=$(node -p "require('./package.json').version")
-          NEWS=$(node -p "require('../shared/whatsnew.json')[0].version")
+          NEWS=$(node -p "require('./src/lib/common/whatsnew.json')[0].version")
           [ "$VER" = "$NEWS" ] || { echo "::error::package.json ($VER) and whatsnew.json ($NEWS) differ"; exit 1; }
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             [ "$GITHUB_REF_NAME" = "desktop-v$VER" ] || { echo "::error::tag $GITHUB_REF_NAME is not desktop-v$VER"; exit 1; }
           fi
 
-      # the desktop builds the web app's pages (frontend/) as they are: its packages too
-      - run: npm ci --prefix ../frontend
       - run: npm ci
       - run: npm run dist
 
