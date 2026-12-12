@@ -12,7 +12,7 @@ on:
   push:
     tags: ["desktop-v*"]
     branches: [main]
-    paths: ["desktop/**", "shared/**", ".github/workflows/desktop-release.yml"]
+    paths: ["desktop/**", "frontend/**", "shared/**", ".github/workflows/desktop-release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            frontend/package-lock.json
 
       - name: The tag, the app's version and the Novidades agree
         shell: bash
@@ -42,6 +44,8 @@ jobs:
             [ "$GITHUB_REF_NAME" = "desktop-v$VER" ] || { echo "::error::tag $GITHUB_REF_NAME is not desktop-v$VER"; exit 1; }
           fi
 
+      # the desktop builds the web app's pages (frontend/) as they are: its packages too
+      - run: npm ci --prefix ../frontend
       - run: npm ci
       - run: npm run dist
 

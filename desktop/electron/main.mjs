@@ -1,7 +1,8 @@
 /**
  * Jarvis desktop: the Electron main process.
  *
- * One window, full screen, showing the stage (src/). Two ways to run:
+ * One window, full screen, showing the web app (frontend/, built into src/'s
+ * page) with the stage under it (src/). Two ways to run:
  *
  *   dev   --dev-url=http://localhost:5173   the Vite dev server (hot reload);
  *         Vite proxies /api to the backend
@@ -82,9 +83,11 @@ function serveApp() {
     }
     const file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
     if (!file.startsWith(DIST)) return new Response("forbidden", { status: 403 });
+    // the web app's routes (/chat/42, /hoje...) have no file: they are the page itself
+    const page = !path.extname(file) ? path.join(DIST, "index.html") : file;
     try {
-      const data = await readFile(url.pathname === "/" ? path.join(DIST, "index.html") : file);
-      return new Response(data, { headers: { "Content-Type": MIME[path.extname(file)] ?? "application/octet-stream" } });
+      const data = await readFile(page);
+      return new Response(data, { headers: { "Content-Type": MIME[path.extname(page)] ?? "application/octet-stream" } });
     } catch {
       return new Response("not found", { status: 404 });
     }
@@ -123,7 +126,14 @@ function createWindow() {
     return { action: "deny" };
   });
 
-  void win.loadURL(DEV_URL ?? "app://jarvis/index.html");
+  // the window never leaves the app (a connector's sign-in page...): such a link opens in the browser
+  win.webContents.on("will-navigate", (event, url) => {
+    if (trusted(url)) return;
+    event.preventDefault();
+    void shell.openExternal(url);
+  });
+
+  void win.loadURL(DEV_URL ?? "app://jarvis/");
   if (SMOKE) smoke(win);
 }
 

@@ -1,71 +1,9 @@
+/* The page is the web app's (src/web/web.css); these are the stage's own panels. */
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
-  background: #000;
-  color: #ecfffa;
-  font-family: system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* the login (components/session/Gate.tsx) */
-.login {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 300px;
-  margin: 18vh auto 0;
-}
-.login h1 {
-  margin: 0;
-  font-weight: 300;
-  letter-spacing: 0.3em;
-}
-.login p {
-  margin: 0 0 8px;
-  opacity: 0.7;
-  font-size: 14px;
-}
-.login input,
-.login button {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #ecfffa33;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-.login button {
-  background: #ecfffa;
-  color: #000;
-  cursor: pointer;
-}
-.login button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.login .login-error {
-  color: #ff8a8a;
-  opacity: 1;
-}
-.session-chip {
-  position: fixed;
-  top: 8px;
-  right: 8px;
-  z-index: 1000;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 999px;
-  background: #ecfffa1a;
-  color: inherit;
-  font-size: 12px;
-  opacity: 0;
-  transition: opacity 0.2s;
-  cursor: pointer;
-}
-.session-chip:hover {
-  opacity: 1;
 }
 
 /* Definições (components/settings/Settings.tsx) */

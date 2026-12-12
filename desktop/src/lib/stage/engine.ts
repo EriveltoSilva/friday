@@ -65,7 +65,7 @@ import {
 } from "./explorer";
 import type { LiveStatus } from "./live";
 import { type Approval, type Shown, Talk } from "./talk";
-import { type HandReading, type Landmark, handSpeed, isClawPose, readHand } from "./hands";
+import { type HandReading, type Landmark, handSpeed, isClawPose, isRockPose, readHand } from "./hands";
 import {
   type ModelScene,
   buildModelScene,
@@ -94,6 +94,10 @@ const SWIPE_MIN_PX = 220; // ...cover at least this distance...
 const SWIPE_SPEED = 1100; // ...at this speed (px/s)...
 const SWIPE_COOLDOWN_MS = 900; // ...and the hand coming back is not a second swipe
 
+// 🤘 (index and pinky up, middle and ring down) held still: web view <-> stage
+const ROCK_FRAMES = 8;
+const ROCK_COOLDOWN_MS = 2000;
+
 const MOUSE_ID = 99; // the mouse acts as an extra hand (click = pinch)
 const MOUSE_IDLE_MS = 4000;
 
@@ -119,6 +123,7 @@ export interface StageEngineOptions {
   onAnswer?: (id: string | null) => void; // the last answer saved (its 👍/👎)
   onShow?: (file: Shown | null) => void; // a file of the user's on the server, shown (null: closed)
   onBrief?: (kind: "day" | "evening" | null) => void; // the brief's card while it is told
+  onRock?: () => void; // 🤘 held: switch between the web view and the stage
 }
 
 export class StageEngine {
@@ -164,6 +169,8 @@ export class StageEngine {
   private presenceTimer = 0;
   private frameErr = 0;
   private lastRestoreT = 0;
+  private lastRockT = 0;
+  private away = false; // the web view is in front: only 🤘 is watched for
   private stopped = false;
 
   constructor(private readonly opts: StageEngineOptions) {
@@ -257,7 +264,25 @@ export class StageEngine {
     this.cursors.clear();
   }
 
+  /**
+   * The web view in front (away) or the stage. Away, the camera keeps
+   * tracking but only 🤘 counts: no keys (they are the web app's typing),
+   * no mouse, no other gesture, nothing drawn, and the computer mode ends.
+   */
+  setAway(away: boolean): void {
+    this.away = away;
+    if (!away) return;
+    if (this.desktop) this.exitDesktop();
+    this.endPresent();
+    for (const [id, cur] of [...this.cursors]) {
+      const held = this.heldBy(id);
+      if (held) this.endGrab(held, id, cur);
+      if (cur.mouse) this.dropCursor(id);
+    }
+  }
+
   private onKey = (e: KeyboardEvent) => {
+    if (this.away) return;
     const key = e.key.toLowerCase();
     const ex = this.frontExplorer();
     if (key === "s") {
@@ -1099,8 +1124,8 @@ export class StageEngine {
         this.processHand(id, lms, now, hands.length);
       }
       for (const [id, c] of [...this.cursors]) if (!seen.has(id) && !c.mouse) this.dropCursor(id);
-      if (!this.desktop) this.detectClap(now);
-      this.detectModeToggle(now);
+      if (!this.desktop && !this.away) this.detectClap(now);
+      if (!this.away) this.detectModeToggle(now);
 
       this.framesThisSecond++;
       if (now - this.lastFpsT > 1000) {
@@ -1110,13 +1135,15 @@ export class StageEngine {
       }
     }
 
+    this.voice.tick(dt);
+    if (this.away) return; // behind the web view: nothing to move or draw
+
     const mouse = this.cursors.get(MOUSE_ID);
     if (mouse && !mouse.pinched && now - this.mouseT > MOUSE_IDLE_MS) this.dropCursor(MOUSE_ID);
 
     this.updateHover();
     this.physics(dt);
     this.renderModels();
-    this.voice.tick(dt);
     this.renderRings();
     this.pushScene(now);
   }
@@ -1280,13 +1307,13 @@ export class StageEngine {
   }
 
   private onMouseMove = (e: MouseEvent) => {
-    if (this.desktop) return; // that is our own hand moving the real cursor
+    if (this.desktop || this.away) return; // that is our own hand moving the real cursor
     this.mouseCursor(e);
     this.dragHeld(MOUSE_ID, this.cursors.get(MOUSE_ID)!);
   };
 
   private onMouseDown = (e: MouseEvent) => {
-    if (e.button !== 0 || this.desktop) return;
+    if (e.button !== 0 || this.desktop || this.away) return;
     const cur = this.mouseCursor(e);
     cur.pinched = true;
     cur.probKill = false;
@@ -1296,7 +1323,7 @@ export class StageEngine {
   };
 
   private onMouseUp = (e: MouseEvent) => {
-    if (e.button !== 0 || this.desktop) return;
+    if (e.button !== 0 || this.desktop || this.away) return;
     const cur = this.mouseCursor(e);
     cur.pinched = false;
     cur.el.classList.remove("pinched");
@@ -1305,7 +1332,7 @@ export class StageEngine {
   };
 
   private onWheel = (e: WheelEvent) => {
-    if (this.desktop) return;
+    if (this.desktop || this.away) return;
     const it = this.hitTest({ x: e.clientX, y: e.clientY });
     if (!it?.body) return;
     it.scrollV = 0;
@@ -1325,6 +1352,7 @@ export class StageEngine {
         seen: 0,
         palm: { x: innerWidth / 2, y: innerHeight / 2 },
         peaceN: 0,
+        rockN: 0,
         pinched: false,
         pinchT: 0,
         lastPinchT: 0,
@@ -1463,6 +1491,9 @@ export class StageEngine {
     cur.palmOpen = h.extendedFingers >= 4 && h.ratio > 0.8;
     cur.softOpen = h.extendedFingers >= 3 && h.ratio > 0.7;
 
+    this.detectRock(cur, h, now);
+    if (this.away) return;
+
     if (this.desktop) {
       // one hand drives the computer; two hands up = no input (mode switch)
       if (handCount === 1) this.desktop.update(h, lms, now);
@@ -1551,6 +1582,15 @@ export class StageEngine {
       if (it) this.endGrab(it, id, cur);
       cur.scrub = null;
     }
+  }
+
+  /** 🤘 held still ~8 frames: the web view <-> the stage (not in the computer mode: that hand is the mouse). */
+  private detectRock(cur: Cursor, h: HandReading, now: number): void {
+    const rock = isRockPose(h.fingers) && !cur.pinched && !this.desktop;
+    cur.rockN = rock && handSpeed(cur.history) < 400 ? cur.rockN + 1 : 0;
+    if (cur.rockN !== ROCK_FRAMES || now - this.lastRockT < ROCK_COOLDOWN_MS) return;
+    this.lastRockT = now;
+    this.opts.onRock?.();
   }
 
   /** ✌ held still ~8 frames: everything back to the start (like R). */

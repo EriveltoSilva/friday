@@ -145,6 +145,15 @@ export function isClawPose(h: HandReading, holding: boolean): boolean {
   );
 }
 
+/**
+ * 🤘 (the "rock" / web-shooter hand): index and pinky out, middle and ring
+ * folded; the thumb may be out or over the folded fingers.
+ */
+export function isRockPose(fingers: HandReading["fingers"]): boolean {
+  const [index, middle, ring, pinky] = fingers;
+  return index && pinky && !middle && !ring;
+}
+
 /** Average hand speed (px/s) across the cursor's recent history. */
 export function handSpeed(history: { x: number; y: number; t: number }[]): number {
   if (history.length < 2) return 0;

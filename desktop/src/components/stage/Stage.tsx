@@ -21,8 +21,14 @@ const HINT =
   "toca no ANEL = orbs · orb FICHEIROS = explorador · TOCA = abrir/botão · pinça e arrasta na lista = scroll " +
   "(solta a meio = inércia) · pinça na barra = mover · MÃO ABERTA a varrer → = voltar, ← = avançar, ↑↓ = página · " +
   "duas mãos = escalar · segura ~1s = rodar 3D · PALMAS = anel ao centro · ✌ parado = repor tudo · ESPREMER um cartão = resumo falado · " +
-  "duas mãos abertas paradas ~1s = MODO COMPUTADOR (a mão vira o rato do Windows) · " +
+  "duas mãos abertas paradas ~1s = MODO COMPUTADOR (a mão vira o rato do Windows) · 🤘 parado = vista normal · " +
   "V ou orb VOZ = conversar com o assistente · rato também funciona · V voz / Z resumir / S som de pensar / M modo computador / F ficheiros / ⌫ voltar / PgUp PgDn / R / C câmara / D debug / , definições";
+
+interface StageProps {
+  away: boolean; // the web view is in front: only 🤘 counts (no keys, mouse or other gestures)
+  onRock: () => void; // 🤘 held: switch between the web view and the stage
+  onLeave: () => void; // the button back to the web view
+}
 
 interface Toast {
   id: number;
@@ -30,7 +36,7 @@ interface Toast {
   ms: number;
 }
 
-export default function Stage() {
+export default function Stage({ away, onRock, onLeave }: StageProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const cursorLayerRef = useRef<HTMLDivElement>(null);
@@ -48,6 +54,8 @@ export default function Stage() {
   const [shownFile, setShownFile] = useState<Shown | null>(null); // open_file: a file on the server
   const [brief, setBrief] = useState<"day" | "evening" | null>(null); // the brief's card while told
   const [answer, setAnswer] = useState<{ id: string; rating: number } | null>(null); // 👍/👎
+  const awayRef = useRef(away);
+  const rockRef = useRef(onRock);
 
   useEffect(() => {
     const engine = new StageEngine({
@@ -67,8 +75,10 @@ export default function Stage() {
       onShow: setShownFile,
       onBrief: setBrief,
       onAnswer: (id) => setAnswer(id ? { id, rating: 0 } : null),
+      onRock: () => rockRef.current(),
       onToast: (message, ms = 2500) => setToast({ id: Date.now(), message, ms }),
     });
+    engine.setAway(awayRef.current);
     void engine.start();
     setEngine(engine);
     // the day's alerts: a toast, and the voice says it at a calm moment
@@ -82,7 +92,7 @@ export default function Stage() {
     const offTray = (window as { jarvis?: { talk?: { onOpenSettings(fn: () => void): () => void } } }).jarvis?.talk?.onOpenSettings(() =>
       setSettingsOpen(true),
     );
-    const onKey = (e: KeyboardEvent) => e.key === "," && setSettingsOpen(true);
+    const onKey = (e: KeyboardEvent) => !awayRef.current && e.key === "," && setSettingsOpen(true);
     window.addEventListener("keydown", onKey);
     return () => {
       engine.stop();
@@ -91,6 +101,15 @@ export default function Stage() {
       window.removeEventListener("keydown", onKey);
     };
   }, []);
+
+  useEffect(() => {
+    rockRef.current = onRock;
+  }, [onRock]);
+
+  useEffect(() => {
+    awayRef.current = away;
+    engine?.setAway(away);
+  }, [away, engine]);
 
   useEffect(() => {
     if (!toast) return;
@@ -201,6 +220,9 @@ export default function Stage() {
           a ouvir «olá {engine?.talk.settings?.wake_name ?? "BAIO"}»
         </div>
       )}
+      <button type="button" className="stage-leave" onClick={onLeave} title="Voltar à vista normal (ou 🤘)">
+        ← Jarvis
+      </button>
       <button type="button" className="settings-open" onClick={() => setSettingsOpen(true)} aria-label="Definições">
         ⚙
       </button>

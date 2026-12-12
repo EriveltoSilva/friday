@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("jarvis", {
   session: {
     me: () => ipcRenderer.invoke("session:me"),
     login: (username, password) => ipcRenderer.invoke("session:login", username, password),
+    adopt: (token) => ipcRenderer.invoke("session:adopt", token),
     logout: () => ipcRenderer.invoke("session:logout"),
   },
   // the offline voice (Parakeet, Silero, Piper on this PC)

@@ -146,6 +146,7 @@ export interface Cursor {
   seen: number; // frames this hand has been tracked
   palm: Point; // palm centre on screen: finds the same hand next frame
   peaceN: number; // frames the ✌ has been held
+  rockN: number; // frames the 🤘 has been held
   pinched: boolean;
   pinchT: number;
   lastPinchT: number;

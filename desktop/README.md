@@ -1,7 +1,26 @@
 # Jarvis desktop (Electron)
 
-O Jarvis como programa do Windows. Tem o palco das mãos (gestos, anel, explorador de ficheiros, modo
-computador, voz), numa janela que:
+O Jarvis como programa do Windows. Abre na **vista normal**, que é a app web tal como está (as mesmas
+páginas, botões e funcionalidades do `frontend/`). Tem também o **palco** das mãos (gestos, anel,
+explorador de ficheiros, modo computador, voz), que se abre com o botão **Palco** no topo da barra
+lateral ou com **🤘** para a câmara. 🤘 também volta à vista normal, tal como o botão **← Jarvis** no
+palco.
+
+## Vista normal e palco
+
+- **A app web é o mesmo código:** o Vite do desktop compila as páginas do `frontend/` como estão.
+  Os `@/` procuram primeiro em `desktop/src/` e depois em `frontend/` (`vite.config.ts`,
+  `tsconfig.json`). Assim, o desktop só substitui o que faz à sua maneira: `src/lib/auth.ts` (a
+  sessão) e `src/components/sidebar-header-extra.tsx` (o botão Palco). O router do Next.js é
+  substituído pelo `src/web/` (History API; os caminhos estão em `route-paths.ts`). Uma página nova
+  no `frontend/app/` também tem de entrar aí.
+- **A câmara está sempre ligada** enquanto há sessão: o palco arranca com a app e fica por baixo da
+  vista normal. Nessa altura só conta o 🤘: as teclas do palco, o rato e os outros gestos ficam
+  desligados (as teclas são da escrita na app web), não se desenha nada e o modo computador termina.
+- O 🤘 conta assim: indicador e mindinho esticados, médio e anelar dobrados, parado ~8 frames. Não
+  conta no modo computador, porque aí a mão é o rato.
+
+A janela que:
 - nunca abranda quando fica escondida atrás de outras apps (no modo computador é aí que está);
 - tem a câmara e o microfone autorizados sem perguntar;
 - toca som sem precisar de um clique primeiro.
@@ -24,11 +43,12 @@ desta app. Só a página do próprio palco os pode usar.
 
 ## Sessão
 
-A app abre com o login do BAIO (a mesma conta da app web). Quem entra é o processo principal
-(`electron/session.mjs`): guarda o token cifrado com o `safeStorage` do sistema na pasta de dados da
-app e junta-o a cada chamada `/api` (em dev pelo `webRequest`, em produção no proxy `app://`). A
-página nunca vê o token; só pergunta "quem sou?", entra e sai (`window.jarvis.session`). Para sair,
-passa o rato no canto superior direito. O backend pede sessão para o `/state`, `/fs/*`, `/desktop` e
+A app abre com as páginas de login e de criação de conta da app web. O token que o login recebe
+passa para o processo principal (`session:adopt` em `electron/session.mjs`), que o confirma no
+`/auth/me` e o guarda cifrado com o `safeStorage` do sistema, na pasta de dados da app. É o processo
+principal que o junta a cada chamada `/api` (em dev pelo `webRequest`, em produção no proxy
+`app://`); a página não o guarda (`src/lib/auth.ts`). Para sair, usa o menu do utilizador na barra
+lateral, como na web. O backend pede sessão para o `/state`, `/fs/*`, `/desktop` e
 `/voice/token`.
 
 O `src/lib/stage/api.ts` escolhe o caminho sozinho: dentro da app usa o `window.jarvis`. Os caminhos
@@ -76,7 +96,8 @@ rato e os ficheiros. Os scripts tratam disso: descarregam uma vez o Electron par
 ```bash
 # 1. a API backend tem de estar a correr (por omissão em http://127.0.0.1:8000)
 
-# 2. a app
+# 2. a app (precisa também dos pacotes da app web, que compila)
+(cd ../frontend && npm install)
 npm install        # também prepara o detetor de mãos em public/mediapipe
 npm run dev        # Vite no WSL + a app no Windows, com hot reload; fechar a janela pára tudo
 npm start          # ou: build + a app a correr o build (sem Vite)
@@ -85,6 +106,8 @@ npm start          # ou: build + a app a correr o build (sem Vite)
 Outra API: `BACKEND_URL=https://... npm run dev`.
 
 ## Teclas
+
+Na vista normal, as teclas são as da app web. No palco:
 
 | Tecla | O quê |
 |---|---|
@@ -116,6 +139,7 @@ Outra API: `BACKEND_URL=https://... npm run dev`.
 | palmas | anel ao centro |
 | ✌ parado | repor o palco |
 | duas mãos abertas paradas ~1 s | modo computador, ligar e desligar |
+| 🤘 parado | vista normal ⇄ palco (também na vista normal) |
 
 No modo computador: a palma move o rato; a pinça polegar + indicador é o clique (segurar arrasta); a
 pinça polegar + médio é o clique direito; o punho a subir ou descer faz scroll; o punho sacudido para
@@ -128,7 +152,9 @@ pinça polegar + médio é o clique direito; o punho a subir ou descer faz scrol
 | `electron/main.mjs` | a janela, as permissões, as flags para não abrandar; no build, serve `dist/` em `app://jarvis/` e encaminha `/api/*` para a API |
 | `electron/files.mjs` | o sistema de ficheiros: IPC `fs:*` e o protocolo `jarvis-file://` |
 | `electron/preload.cjs` | `window.jarvis`: o que a página pode pedir à app |
-| `src/main.tsx` | arranca o React com o `<Stage />` |
+| `src/main.tsx`, `src/DesktopApp.tsx` | arranca o React: o login, ou a vista normal com o palco por baixo |
+| `src/web/` | o router que substitui o do Next.js, os caminhos e as páginas, a vista atual (`mode.ts`), o CSS da app web |
+| `src/lib/auth.ts`, `src/components/sidebar-header-extra.tsx` | as partes da app web que o desktop faz à sua maneira |
 | `src/components/stage/` | o esqueleto do palco e o visual |
 | `src/lib/stage/` | o motor: gestos, física, explorador, voz, modo computador |
 | `vite.config.ts` | o build e, em dev, o proxy de `/api` para a API |

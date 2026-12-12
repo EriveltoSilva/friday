@@ -1,0 +1,8 @@
+/* The web app's look, as in the browser: frontend/app/globals.css (Tailwind),
+   with the frontend's sources for Tailwind to find its classes. */
+@import "../../../frontend/app/globals.css";
+@source "../../../frontend/components";
+@source "../../../frontend/app";
+@source "../../../frontend/hooks";
+@source "../../../frontend/lib";
+@source "../components";

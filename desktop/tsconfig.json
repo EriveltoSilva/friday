@@ -19,7 +19,26 @@
     ],
     "paths": {
       "@/*": [
-        "./src/*"
+        "./src/*",
+        "../frontend/*"
+      ],
+      "next/link": [
+        "./src/web/link.tsx"
+      ],
+      "next/navigation": [
+        "./src/web/navigation.ts"
+      ],
+      "react": [
+        "./node_modules/@types/react"
+      ],
+      "react/*": [
+        "./node_modules/@types/react/*"
+      ],
+      "react-dom": [
+        "./node_modules/@types/react-dom"
+      ],
+      "react-dom/*": [
+        "./node_modules/@types/react-dom/*"
       ],
       "@shared/*": [
         "../shared/*"

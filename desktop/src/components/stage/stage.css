@@ -12,6 +12,7 @@
   inset: 0;
   overflow: hidden;
   background: #000;
+  color: var(--ink);
   font-family: -apple-system, "SF Pro Display", system-ui, sans-serif;
   user-select: none; /* the mouse doubles as a hand: dragging must not select text */
 }
@@ -1093,4 +1094,23 @@
 }
 .stage-brief small {
   color: #a8d8cf;
+}
+
+/* back to the web view (DesktopApp.tsx); 🤘 does the same */
+.stage-leave {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 1000;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #ecfffa1a;
+  color: inherit;
+  font: 13px var(--mono);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.stage-leave:hover {
+  background: #ecfffa33;
 }

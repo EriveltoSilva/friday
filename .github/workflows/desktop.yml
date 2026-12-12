@@ -2,9 +2,9 @@ name: desktop
 
 on:
   push:
-    paths: ["desktop/**", "shared/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "frontend/**", "shared/**", ".github/workflows/desktop.yml"]
   pull_request:
-    paths: ["desktop/**", "shared/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "frontend/**", "shared/**", ".github/workflows/desktop.yml"]
 
 jobs:
   check:
@@ -20,7 +20,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            frontend/package-lock.json
+      # the desktop builds the web app's pages (frontend/) as they are: its packages too
+      - run: npm ci --prefix ../frontend
       - run: npm ci
       - run: npm run lint
       - run: npx tsc --noEmit -p .

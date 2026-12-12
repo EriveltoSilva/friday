@@ -5,7 +5,9 @@
  * /auth/token), keeps the token encrypted with the OS keychain
  * (safeStorage) in the app's data folder, and adds it to every /api call:
  * in dev through webRequest (the Vite proxy), in prod in the app:// proxy
- * (authorize). The page only asks: who am I? log in, log out.
+ * (authorize). The page only asks: who am I? log in, log out. The web app's
+ * login page gets the token from the backend itself and hands it over here
+ * (session:adopt); the page does not keep it.
  */
 
 import { readFile, rm, writeFile } from "node:fs/promises";
@@ -92,6 +94,24 @@ export async function setupSession(base, trusted, devUrl) {
         if (!r.ok) return { error: detail(r.body) };
         await save(r.body.access_token);
         return { ok: true };
+      } catch {
+        return { error: "O servidor do BAIO não responde." };
+      }
+    }),
+  );
+
+  // the web app's login page (frontend/app/login) gets the token itself: keep it here, once
+  // the backend says it is good, and the page forgets it (desktop/src/lib/auth.ts)
+  ipcMain.handle(
+    "session:adopt",
+    guard(async (value) => {
+      if (typeof value !== "string" || !value) return { error: "Pedido inválido." };
+      try {
+        const res = await net.fetch(base + "/api/v1/auth/me", { headers: { Authorization: `Bearer ${value}` } });
+        if (!res.ok) return { error: `Sessão recusada pelo servidor (${res.status}).` };
+        const me = await res.json();
+        await save(value);
+        return { ok: true, me };
       } catch {
         return { error: "O servidor do BAIO não responde." };
       }
